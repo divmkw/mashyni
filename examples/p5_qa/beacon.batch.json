@@ -1,0 +1,188 @@
+{
+  "version": 1,
+  "ops": [
+    {
+      "op": "material",
+      "name": "midnight",
+      "base_color": [
+        0.035,
+        0.075,
+        0.092
+      ],
+      "roughness": 0.72
+    },
+    {
+      "op": "material",
+      "name": "lagoon",
+      "base_color": [
+        0.034,
+        0.35,
+        0.39
+      ],
+      "roughness": 0.4
+    },
+    {
+      "op": "material",
+      "name": "saffron",
+      "base_color": [
+        0.95,
+        0.34,
+        0.045
+      ],
+      "roughness": 0.35
+    },
+    {
+      "op": "material",
+      "name": "stone",
+      "base_color": [
+        0.29,
+        0.3,
+        0.28
+      ],
+      "roughness": 0.9
+    },
+    {
+      "op": "box",
+      "name": "tabletop",
+      "size": [
+        5.0,
+        0.1,
+        4.1
+      ],
+      "translation": [
+        0,
+        -0.1,
+        0
+      ],
+      "material": "stone"
+    },
+    {
+      "op": "box",
+      "name": "plinth",
+      "size": [
+        2.25,
+        0.16,
+        1.22
+      ],
+      "translation": [
+        0,
+        0.03,
+        0
+      ],
+      "material": "midnight"
+    },
+    {
+      "op": "box",
+      "name": "bevel-step",
+      "size": [
+        1.93,
+        0.12,
+        1.03
+      ],
+      "translation": [
+        0,
+        0.17,
+        0
+      ],
+      "material": "lagoon"
+    },
+    {
+      "op": "box",
+      "name": "socket",
+      "size": [
+        1.33,
+        0.7,
+        0.6
+      ],
+      "translation": [
+        0,
+        0.57,
+        -0.01
+      ],
+      "material": "midnight"
+    },
+    {
+      "op": "box",
+      "name": "amber-core",
+      "size": [
+        1.04,
+        0.45,
+        0.16
+      ],
+      "translation": [
+        0,
+        0.59,
+        0.33
+      ],
+      "material": "saffron"
+    },
+    {
+      "op": "box",
+      "name": "rail-left",
+      "size": [
+        0.12,
+        0.87,
+        0.67
+      ],
+      "translation": [
+        -0.7,
+        0.65,
+        -0.01
+      ],
+      "material": "lagoon"
+    },
+    {
+      "op": "box",
+      "name": "rail-right",
+      "size": [
+        0.12,
+        0.87,
+        0.67
+      ],
+      "translation": [
+        0.7,
+        0.65,
+        -0.01
+      ],
+      "material": "lagoon"
+    },
+    {
+      "op": "box",
+      "name": "hood",
+      "size": [
+        1.58,
+        0.115,
+        0.79
+      ],
+      "translation": [
+        0,
+        1.11,
+        0.05
+      ],
+      "material": "midnight"
+    },
+    {
+      "op": "camera",
+      "position": [
+        2.9,
+        2.05,
+        4.3
+      ],
+      "target": [
+        0,
+        0.44,
+        0
+      ],
+      "fov_y_degrees": 34
+    },
+    {
+      "op": "light",
+      "direction": [
+        -1,
+        -2,
+        -1
+      ],
+      "intensity": 2.0
+    }
+  ]
+}

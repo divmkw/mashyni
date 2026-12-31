@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "meshyni-local-readonly": {
+      "command": "/usr/bin/python3",
+      "args": ["-B", "-P", "-m", "meshyni.mcp_server", "--root", "/absolute/path/to/isolated-asset-workspace", "--executable", "/absolute/path/to/trusted/meshyni"],
+      "env": {"PYTHONPATH": "/absolute/path/to/meshyni/python"}
+    }
+  }
+}

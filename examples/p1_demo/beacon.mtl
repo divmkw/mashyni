@@ -1,0 +1,7 @@
+# Original Meshyni P1 synthetic fixture; CC0-1.0
+newmtl slate
+Kd 0.14 0.34 0.48
+newmtl ivory
+Kd 0.90 0.81 0.58
+newmtl vermilion
+Kd 0.90 0.18 0.08
