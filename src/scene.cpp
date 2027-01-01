@@ -68,11 +68,23 @@ void validate_contents(const Scene& s) {
     const auto right=cross(forward,up);
     if (dot(right,right)<=1e-24) bad("camera up parallel to view");
     if (!(s.camera.fov_y_degrees>0 && s.camera.fov_y_degrees<180)) bad("camera vertical FOV");
-    (void)unit(s.light.direction,"light direction");
-    const auto c=s.light.color;
-    if (!finite(c) || c.x<0 || c.y<0 || c.z<0) bad("light color");
-    if (!std::isfinite(s.light.intensity) || s.light.intensity<0) bad("light intensity");
-    if (!std::isfinite(s.light.angular_radius_degrees) || s.light.angular_radius_degrees<0 || s.light.angular_radius_degrees>90.) bad("light angular radius (degrees, 0..90)");
+    const auto validate_light=[](const Light& l) {
+        (void)unit(l.direction,"light direction");
+        const auto c=l.color;
+        if (!finite(c) || c.x<0 || c.y<0 || c.z<0) bad("light color");
+        if (!std::isfinite(l.intensity) || l.intensity<0) bad("light intensity");
+        if (!std::isfinite(l.angular_radius_degrees) || l.angular_radius_degrees<0 || l.angular_radius_degrees>90.) bad("light angular radius (degrees, 0..90)");
+    };
+    validate_light(s.light);
+    if(s.additional_lights.size()>max_additional_lights) bad("too many additional lights (max 2)");
+    for(std::size_t i=0;i<s.additional_lights.size();++i) {
+        const auto& e=s.additional_lights[i];
+        const auto valid_char=[](char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='-';};
+        if(e.id.empty()||e.id.size()>64||e.id=="key"||!std::all_of(e.id.begin(),e.id.end(),valid_char))
+            bad("invalid or reserved additional light ID");
+        for(std::size_t j=0;j<i;++j) if(e.id==s.additional_lights[j].id) bad("duplicate additional light ID");
+        validate_light(e.light);
+    }
 }
 } // namespace
 

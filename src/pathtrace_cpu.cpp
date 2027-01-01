@@ -1,3 +1,4 @@
+#include "meshyni/rt_light_validation.hpp"
 #include "meshyni/pathtrace.hpp"
 #include "meshyni/rt_trace_shared.hpp"
 #include <algorithm>
@@ -20,7 +21,7 @@ void validate_cpu_params(const PackedScene& scene,const Params& p,unsigned threa
     if(count>4u*1024u*1024u || count*p.samples*p.max_bounces>128'000'000u)
         throw std::runtime_error("CPU trace exceeds bounded work budget");
     auto unit_vec=[](F3 v){return finite_vector(v)&&std::abs(dot(v,v)-1.f)<.005f;};
-    if(!finite_vector(p.origin)||trace_absmax(p.origin)>1e8f||
+    if(!valid_extra_emitters(p)||!finite_vector(p.origin)||trace_absmax(p.origin)>1e8f||
        !unit_vec(p.forward)||!unit_vec(p.right)||!unit_vec(p.up)||!unit_vec(p.toward_light)||
        std::abs(dot(p.forward,p.right))>.005f||std::abs(dot(p.forward,p.up))>.005f||
        std::abs(dot(p.right,p.up))>.005f ||

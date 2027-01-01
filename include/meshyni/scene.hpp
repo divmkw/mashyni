@@ -54,12 +54,15 @@ struct Light {
     double intensity{2};
     double angular_radius_degrees{0}; // infinite directional emitter cone, 0 = delta sun
 };
+struct NamedLight { std::string id; Light light; };
+inline constexpr std::size_t max_additional_lights = 2;
 struct Scene {
     std::vector<Material> materials;
     std::vector<Mesh> meshes;
     std::vector<Node> nodes;
     Camera camera;
-    Light light;
+    Light light; // primary directional light; implicit reserved ID "key"
+    std::vector<NamedLight> additional_lights{}; // stable authored order; up to two fill/rim emitters
 };
 struct Bounds { Vec3 min, max; };
 // Throws std::runtime_error for invalid parents, cycles or non-affine transforms.

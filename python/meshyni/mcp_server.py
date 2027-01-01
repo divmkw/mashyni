@@ -145,6 +145,46 @@ TOOLS.update({
                          "write", {"asset": FILENAME, "output": OUTPUT}, "asset output", ("asset",), ("output",)),
 })
 
+WORKFLOW_TOOLS = {
+    "capabilities": tool("Query Meshyni's versioned machine-readable capability, schema, limits, and extension audit.",
+                         "read", {"operation": string(64)}, ""),
+    "workflow_plan": tool("Dry-run validate a workflow spec: dependency DAG, permissions, size/time/VRAM estimates, and unsupported diagnostics.",
+                          "read", {"spec": {"type": "object"}, "allow_write": {"type": "boolean"},
+                                   "allow_render": {"type": "boolean"}, "allow_cuda": {"type": "boolean"}},
+                          "spec"),
+    "workflow_inspect": tool("Inspect an existing workflow run directory, verifying checkpoints, lineage, and output SHA-256 integrity.",
+                             "read", {"run_dir": FILENAME}, "run_dir"),
+    "workflow_execute": tool("Execute or resume a bounded transactional workflow under operator permissions.",
+                             "write", {"spec": {"type": "object"}, "run_dir": string(512),
+                                       "max_stages": integer(0, 32), "resume": {"type": "boolean"},
+                                       "atomic": {"type": "boolean"}},
+                             "run_dir"),
+    "workflow_operation": tool("Run one registered native capability; discover parameters via capabilities(operation). A verified run receipt is created; no arbitrary code or shell.",
+                               "write", {"operation": string(64), "params": {"type":"object"},
+                                         "run_dir": OUTPUT, "budgets": {"type":"object"}},
+                               "operation params run_dir"),
+    "shot_sequence": tool("Render or explicitly resume at most 96 new frames of a bounded native shot manifest. Committed native receipts are verified before reuse.",
+                          "render", {"manifest": FILENAME,"output": FILENAME,"max_new":integer(1,96),
+                                     "resume":{"type":"boolean"}},
+                          "manifest output"),
+}
+
+def safe_dir(root, name):
+    parts = name.split("/")
+    if any(x in ("", ".", "..") for x in parts) or "\\" in name or ":" in name or name.startswith("-"):
+        invalid("Expected an unambiguous project-relative directory path")
+    current = root
+    for part in parts:
+        current /= part
+        try:
+            mode = current.lstat().st_mode
+        except FileNotFoundError:
+            invalid("Directory does not exist")
+        except OSError:
+            invalid("Directory is inaccessible")
+        if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+            invalid("Target must be an existing non-symlink directory")
+
 
 def check(value, schema, field="arguments"):
     if "oneOf" in schema:
@@ -158,6 +198,14 @@ def check(value, schema, field="arguments"):
     if kind == "object":
         if type(value) is not dict:
             invalid(field + " must be an object")
+        if "properties" not in schema:
+            try:
+                encoded = json.dumps(value, allow_nan=False, separators=(",", ":"))
+            except (TypeError, ValueError):
+                invalid(field + " must be finite JSON")
+            if len(encoded) > 65536:
+                invalid(field + " exceeds 64 KiB MCP payload limit")
+            return
         fields = schema["properties"]
         if set(value) - fields.keys() or set(schema["required"]) - value.keys():
             invalid(field + " contains unknown or missing fields")
@@ -257,12 +305,20 @@ def preview_png(root, relative, width, height):
 
 
 class Server:
-    def __init__(self, api, root, write=False, render=False, asset_limit_mib=32):
+    def __init__(self, api, root, write=False, render=False, asset_limit_mib=32, *,
+                 enable_workflow=False, allow_cuda=False):
         self.api, self.root = api, root
         self.input_limit = asset_limit_mib * 1024**2
         self.allowed = {"read"} | ({"write"} if write else set()) | ({"render"} if write and render else set())
+        self.enable_workflow = bool(enable_workflow)
+        self.allow_cuda = bool(allow_cuda and write and render)
         self.phase = "new"
         self.calls = deque()
+
+    def _active_tools(self):
+        if not self.enable_workflow:
+            return TOOLS
+        return {**TOOLS, **WORKFLOW_TOOLS}
 
     def dispatch(self, request):
         if not isinstance(request, dict) or request.get("jsonrpc") != "2.0":
@@ -301,20 +357,39 @@ class Server:
                 invalid("This server does not offer pagination")
             return {"tools": [{"name": name, "description": spec["description"], "inputSchema": spec["inputSchema"],
                                "annotations": {"readOnlyHint": spec["mode"] == "read", "destructiveHint": False,
-                                               "openWorldHint": False}} for name, spec in TOOLS.items()
+                                               "openWorldHint": False}} for name, spec in self._active_tools().items()
                               if spec["mode"] in self.allowed]}
         if method != "tools/call":
             raise RPCError(-32601, "Method not found")
         if set(params) - {"name", "arguments", "_meta"}:
             invalid("Unexpected tools/call fields")
+        active_tools = self._active_tools()
         name = params.get("name")
-        if type(name) is not str or name not in TOOLS:
+        if type(name) is not str or name not in active_tools:
             invalid("Unknown tool")
-        spec = TOOLS[name]
+        spec = active_tools[name]
         if spec["mode"] not in self.allowed:
             invalid("Tool not enabled by operator")
         args = params.get("arguments", {})
         check(args, spec["inputSchema"])
+        if name == "workflow_inspect":
+            safe_dir(self.root, args["run_dir"])
+        elif name == "shot_sequence":
+            safe_path(self.root,args["manifest"],input_limit=65536)
+            if args.get("resume",False):
+                safe_dir(self.root,args["output"])
+            else:
+                safe_path(self.root,args["output"],output=True)
+        elif name == "workflow_operation":
+            safe_path(self.root, args["run_dir"], output=True)
+        elif name == "workflow_execute":
+            resuming = bool(args.get("resume", False))
+            if resuming:
+                safe_dir(self.root, args["run_dir"])
+            else:
+                safe_path(self.root, args["run_dir"], output=True)
+                if "spec" not in args:
+                    invalid("workflow_execute requires 'spec' when not resuming")
         for key in spec["inputs"]:
             for path in args[key] if type(args[key]) is list else [args[key]]:
                 if name in ("scene_edit", "scene_edit_inline") and key == "asset" and path == "@new":
@@ -340,6 +415,29 @@ class Server:
                     result = self.api.call("scene_edit", asset=args["asset"], batch=str(batch.relative_to(self.root)),
                                            output=args["output"])
                 return text_result({**result, "operation": name})
+            if name == "shot_sequence":
+                result=self.api.shot_sequence(args["manifest"],args["output"],max_new=args.get("max_new",96),
+                    resume=args.get("resume",False),allow_write=("write" in self.allowed),
+                    allow_render=("render" in self.allowed),allow_cuda=self.allow_cuda)
+                return text_result(result)
+            if name == "workflow_operation":
+                result = self.api.workflow_operation(args["operation"],args["params"],args["run_dir"],
+                    allow_write=("write" in self.allowed),allow_render=("render" in self.allowed),
+                    allow_cuda=self.allow_cuda,budgets=args.get("budgets"))
+                return text_result(result)
+            if name == "workflow_execute":
+                wf_spec = args["spec"] if "spec" in args else "@resume"
+                result = self.api.workflow_execute(
+                    wf_spec,
+                    args["run_dir"],
+                    allow_write=("write" in self.allowed),
+                    allow_render=("render" in self.allowed),
+                    allow_cuda=self.allow_cuda,
+                    max_stages=args.get("max_stages"),
+                    resume=bool(args.get("resume", False)),
+                    atomic=bool(args.get("atomic", False)),
+                )
+                return text_result(result)
             result = self.api.call(name, **args)
             reply = text_result(result)
             if name == "render" and result["ok"] and result["outputs"] == [args["output"]]:
@@ -351,8 +449,10 @@ class Server:
                     reply["content"].append(image)
             return reply
         except MeshyniError as err:
-            return text_result({"ok": False, "operation": name,
-                                "error": {"code": str(err.code), "message": str(err)[:1024]}}, True)
+            err_payload = {"code": str(err.code), "message": str(err)[:1024]}
+            if getattr(err, "details", None):
+                err_payload["details"] = err.details
+            return text_result({"ok": False, "operation": name, "error": err_payload}, True)
 
 
 def decode(raw):
@@ -407,6 +507,8 @@ def main():
     parser.add_argument("--executable", type=Path, required=True, help="Absolute path to trusted Meshyni executable")
     parser.add_argument("--allow-write", action="store_true", help="Allow creation of new project files")
     parser.add_argument("--allow-render", action="store_true", help="Also allow small renders; requires --allow-write")
+    parser.add_argument("--allow-cuda", action="store_true", help="Allow CUDA stages in workflow_execute; requires --allow-write and --allow-render")
+    parser.add_argument("--enable-workflow", action="store_true", help="Expose Phase 3.8A capabilities and workflow plan/execute/inspect tools")
     parser.add_argument("--asset-limit-mib", type=int, default=32, metavar="1..128",
                         help="Top-level local input limit; default 32 MiB, hard maximum 128 MiB")
     args = parser.parse_args()
@@ -416,6 +518,8 @@ def main():
         parser.error("root and executable must be explicit absolute paths")
     if args.allow_render and not args.allow_write:
         parser.error("--allow-render requires --allow-write")
+    if args.allow_cuda and not (args.allow_write and args.allow_render):
+        parser.error("--allow-cuda requires --allow-write and --allow-render")
     if args.root.resolve() != args.root or not args.root.is_dir():
         parser.error("workspace root must be an existing canonical directory, not a symlink")
     from .sdk import Meshyni, MeshyniError
@@ -424,7 +528,9 @@ def main():
     except (MeshyniError, OSError, ValueError) as err:
         parser.exit(2, "Cannot open Meshyni workspace: " + str(err) + "\n")
     try:
-        serve(Server(api, args.root, args.allow_write, args.allow_render, args.asset_limit_mib), sys.stdin.buffer, sys.stdout.buffer)
+        serve(Server(api, args.root, args.allow_write, args.allow_render, args.asset_limit_mib,
+                     enable_workflow=args.enable_workflow, allow_cuda=args.allow_cuda),
+              sys.stdin.buffer, sys.stdout.buffer)
     except (KeyboardInterrupt, BrokenPipeError):
         return 0
     return 0

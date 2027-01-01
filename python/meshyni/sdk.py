@@ -12,6 +12,7 @@ import selectors
 import subprocess
 import sys
 import tempfile
+import stat
 import time
 from typing import Any, Callable
 
@@ -22,21 +23,26 @@ _ASSET = _SCENE + _RIG + (".obj",)
 _IMAGE = (".png", ".ppm", ".pfm")
 _OPS = frozenset(("inspect", "validate", "rig_inspect", "convert", "scene_inspect",
                   "scene_edit", "prepare_gltf", "render", "raster", "trace_quality", "trace_opt",
-                  "pose", "sim_drop", "sequence"))
+                  "pose", "sim_drop", "sequence",
+                  "capabilities", "workflow_plan", "workflow_execute", "workflow_inspect", "workflow_operation", "shot_sequence"))
 _SOURCE = Path(__file__).resolve().parent
 _MAX_INPUT = 256 * 1024 * 1024
+_MAX_SPEC = 256 * 1024
 _MAX_REPORT = 4 * 1024 * 1024
 _TEXREF = re.compile(rb'[,\{]"(?:base_color_texture|normal_texture)":"(?!")')
 
 
 class MeshyniError(Exception):
     """Actionable service error; inspect code rather than matching prose."""
-    def __init__(self, code: str, message: str):
-        self.code, self.message = code, message
+    def __init__(self, code: str, message: str, details: JSON | None = None):
+        self.code, self.message, self.details = code, message, details
         super().__init__(message)
 
     def to_dict(self) -> JSON:
-        return {"ok": False, "error": {"code": self.code, "message": self.message}}
+        payload: JSON = {"ok": False, "error": {"code": self.code, "message": self.message}}
+        if self.details:
+            payload["details"] = self.details
+        return payload
 
 
 def _require(condition: bool, message: str, code: str = "invalid_argument") -> None:
@@ -90,8 +96,13 @@ class Meshyni:
                 chosen = Path(executable).expanduser()
             else:
                 install = _SOURCE.parents[1]
-                preferred = install / "build-p5" / "meshyni"
-                chosen = preferred if preferred.is_file() else install / "build-p37" / "meshyni"
+                for candidate in ("build-p38", "build-p5", "build-p37", "build"):
+                    p = install / candidate / "meshyni"
+                    if p.is_file():
+                        chosen = p
+                        break
+                else:
+                    chosen = install / "build-p5" / "meshyni"
             _require(chosen.is_absolute(), "Executable override must be a trusted absolute path.", "engine_unavailable")
             self.executable = chosen.resolve(strict=True)
             _require(self.executable.is_file() and os.access(self.executable, os.X_OK),
@@ -99,8 +110,11 @@ class Meshyni:
         except (OSError, ValueError, TypeError, RuntimeError) as e:
             raise MeshyniError("configuration", "Project directory or trusted Meshyni executable is unavailable.") from e
 
-    def call(self, operation: str, **arguments: Any) -> JSON:
+    def call(self, command: str | None = None, /, **arguments: Any) -> JSON:
         """Closed dispatcher for agent transports. Never dispatch arbitrary methods."""
+        # Positional command keeps the "operation" argument available to capabilities().
+        # Continue accepting pre-P3.8 callers that specified the dispatcher by keyword.
+        operation = arguments.pop("operation", None) if command is None else command
         _require(isinstance(operation, str) and operation in _OPS, "Unknown SDK operation.", "unknown_operation")
         method = getattr(self, operation)
         try:
@@ -135,16 +149,36 @@ class Meshyni:
             raise MeshyniError("io_error", "Cannot access this project path.") from e
         return p
 
-    def _run(self, args: list, *, text_ok: bool = False, worker: bool = False) -> JSON:
+    def _dir_existing(self, name: str) -> Path:
+        _require(isinstance(name, str) and 0 < len(name) <= 1024
+                 and not any(ord(c) < 32 or ord(c) == 127 or c in ":\\" for c in name)
+                 and not name.startswith("-"), "Expected a plain project-relative directory path.", "invalid_path")
+        parts = name.split("/")
+        _require(all(p not in ("", ".", "..") for p in parts), "Absolute/traversal paths are not allowed.", "invalid_path")
+        p = self.root
+        try:
+            for part in parts:
+                p /= part
+                _require(not p.is_symlink(), "Symbolic links are not allowed in request paths.", "invalid_path")
+            _require(p.is_dir(), "Target directory does not exist.", "not_found")
+        except OSError as e:
+            raise MeshyniError("io_error", "Cannot access this project directory.") from e
+        return p
+
+    def _run(self, args: list, *, text_ok: bool = False, worker: bool = False,
+             stdin_data: bytes | None = None) -> JSON:
         # Only closed methods construct args. Host data paths are never executable.
         env = {"PATH": os.defpath, "LANG": "C", "LC_ALL": "C", "OMP_NUM_THREADS": "2",
                "OPENBLAS_NUM_THREADS": "1", "CUDA_CACHE_DISABLE": "1"}
         if "CUDA_VISIBLE_DEVICES" in os.environ:
             env["CUDA_VISIBLE_DEVICES"] = os.environ["CUDA_VISIBLE_DEVICES"]
+        if stdin_data is not None:
+            _require(len(stdin_data) <= _MAX_SPEC, "Inline workflow JSON exceeds 256 KiB.", "resource_limit")
         exe = sys.executable if worker else self.executable
         try:
             proc = subprocess.Popen([str(exe), *map(str, args)], cwd=self.root, env=env,
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     shell=False, close_fds=True)
         except OSError as e:
             raise MeshyniError("engine_unavailable", "Could not launch the configured engine or worker.") from e
@@ -159,8 +193,32 @@ class Meshyni:
             with selectors.DefaultSelector() as sel:
                 for i, fp in enumerate((proc.stdout, proc.stderr)):
                     sel.register(fp, selectors.EVENT_READ, i)
+                stdin_view = memoryview(stdin_data) if stdin_data is not None else None
+                stdin_off = 0
+                if stdin_view is not None and proc.stdin is not None:
+                    if len(stdin_view) == 0:
+                        proc.stdin.close()
+                    else:
+                        os.set_blocking(proc.stdin.fileno(), False)
+                        sel.register(proc.stdin, selectors.EVENT_WRITE, 2)
                 while sel.get_map():
                     for key, _ in sel.select(remaining()):
+                        if key.data == 2:
+                            try:
+                                wrote = os.write(key.fd, stdin_view[stdin_off:stdin_off + 65536])
+                                stdin_off += wrote
+                                if stdin_off >= len(stdin_view):
+                                    sel.unregister(key.fileobj)
+                                    key.fileobj.close()
+                            except BlockingIOError:
+                                continue
+                            except OSError:
+                                sel.unregister(key.fileobj)
+                                try:
+                                    key.fileobj.close()
+                                except OSError:
+                                    pass
+                            continue
                         chunk = os.read(key.fd, 65536)
                         if not chunk:
                             sel.unregister(key.fileobj)
@@ -176,18 +234,27 @@ class Meshyni:
             if proc.poll() is None:
                 proc.kill()
             proc.wait()
+            if proc.stdin and not proc.stdin.closed:
+                proc.stdin.close()
             proc.stdout.close()
             proc.stderr.close()
         stdout, stderr = (bytes(s).decode("utf-8", "replace").strip() for s in buf)
         if rc != 0:
-            if args and args[0] == "agent-scene":
+            if args and args[0] in ("agent-scene", "workflow", "capabilities"):
                 try:
-                    err = json.loads(stdout)["error"]
-                    code, msg = err["code"], err["message"]
-                    if isinstance(code, str) and isinstance(msg, str):
-                        if "op_index" in err:
-                            msg = f"Operation {err['op_index']}: {msg}"
-                        raise MeshyniError(code[:100], msg[:1400].replace(str(self.root)+"/", ""))
+                    parsed = json.loads(stdout)
+                    if isinstance(parsed, dict) and "error" in parsed:
+                        err = parsed["error"]
+                        code, msg = err["code"], err["message"]
+                        if isinstance(code, str) and isinstance(msg, str):
+                            if "op_index" in err:
+                                msg = f"Operation {err['op_index']}: {msg}"
+                            elif "stage_id" in err and err["stage_id"]:
+                                msg = f"Stage '{err['stage_id']}': {msg}"
+                            extra = {k: v for k, v in parsed.items() if k not in ("ok", "schema")}
+                            raise MeshyniError(code[:100], msg[:1400].replace(str(self.root)+"/", ""), extra or None)
+                    if args[0] == "workflow" and isinstance(parsed, dict) and parsed.get("status") == "cancelled":
+                        raise MeshyniError("cancelled", "Workflow execution was cancelled at stage boundary.", parsed)
                 except (ValueError, KeyError, TypeError, RecursionError):
                     pass
             msg = (stderr or stdout or f"Engine returned {rc}")[:1400]
@@ -364,3 +431,163 @@ class Meshyni:
         except MeshyniError as e:
             raise MeshyniError(e.code, f"{e.message} Inspect '{output}' for partial native checkpoints.") from e
         return _success("sequence",data,output)
+
+    def shot_sequence(self, manifest: str, output: str, *, max_new: int = 96, resume: bool = False,
+                      allow_write: bool = False, allow_render: bool = False,
+                      allow_cuda: bool = False) -> JSON:
+        """Render at most 96 new frames of a native shot manifest, or resume its verified directory.
+        Native sequence manifest and receipts cap the complete timeline independently.
+        One explicit permission-gated call per chunk; never start an unbounded render loop.
+        """
+        for name, val in (("resume",resume),("allow_write",allow_write),("allow_render",allow_render),("allow_cuda",allow_cuda)):
+            _require(type(val) is bool,f"{name} must be boolean.")
+        _require(allow_write and allow_render, "Shot sequence requires explicit write and render permissions.","permission_denied")
+        _int("max_new",max_new,1,96)
+        source=self._path(manifest,suffix=_SCENE)
+        # Bound and pin the approved manifest's content before deciding backend.
+        # Native validates all source, timeline, texture paths and committed receipts.
+        fd=os.open(source,os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW|os.O_CLOEXEC)
+        try:
+            st=os.fstat(fd)
+            _require(stat.S_ISREG(st.st_mode) and 0<st.st_size<=65536,
+                     "Shot manifest must be a regular file of at most 64 KiB.","resource_limit")
+            with os.fdopen(fd,"rb",closefd=False) as f:
+                raw=f.read(65537)
+            _require(len(raw)==st.st_size and len(raw)<=65536,
+                     "Shot manifest changed during bounded read.","invalid_input")
+        finally:
+            os.close(fd)
+        try:
+            def unique(pairs):
+                result={}
+                for key,value in pairs:
+                    if key in result:
+                        raise ValueError("duplicate manifest key")
+                    result[key]=value
+                return result
+            cfg=json.loads(raw,object_pairs_hook=unique)
+        except (ValueError,UnicodeError) as exc:
+            raise MeshyniError("invalid_argument","Invalid shot manifest JSON.") from exc
+        _require(type(cfg) is dict and cfg.get("schema")=="meshyni.shot.v1",
+                 "Expected meshyni.shot.v1.")
+        profile=cfg.get("profile","cpu-draft")
+        _require(profile in ("cpu-draft","cpu-quality","cuda-draft","cuda-quality"),
+                 "Unknown render profile.")
+        _require(not profile.startswith("cuda-") or allow_cuda,
+                 "CUDA shot profile needs explicit permission.","permission_denied")
+        if resume:
+            dest=self._dir_existing(output)
+            self._path(str(Path(output)/"shot.json"),suffix=_SCENE)
+        else:
+            dest=self._path(output,out=True)
+        # Copy only the verified manifest bytes to a private temporary file,
+        # so the native parse cannot silently switch profile after SDK gating.
+        with tempfile.NamedTemporaryFile(prefix=".meshyni-shot-spec-",suffix=".json",
+                                         dir=self.root,mode="wb",delete=True) as saved:
+            saved.write(raw);saved.flush()
+            try:
+                data=self._run(["shot-sequence",self.root,output,Path(saved.name).name,f"--max-new={max_new}"])
+            except MeshyniError as exc:
+                raise MeshyniError(exc.code,f"{exc.message} Inspect the native shot receipts before resuming '{output}'.") from exc
+        _require(type(data.get("complete")) is bool and type(data.get("next_frame")) is int and
+                 0<=data.get("rendered",-1)<=max_new, "Invalid native shot sequence result.","invalid_output")
+        return _success("shot_sequence",data,output)
+
+    def capabilities(self, operation: str | None = None) -> JSON:
+        args = ["capabilities", "--compact"]
+        if operation is not None:
+            _require(isinstance(operation, str) and 1 <= len(operation) <= 64 and operation.isprintable()
+                     and not operation.startswith("-"), "operation must be a bounded capability identifier.")
+            args.append(f"--op={operation}")
+        return _success("capabilities", self._run(args))
+
+    def _spec_arg(self, spec: JSON | str, *, allow_resume_token: bool = False) -> tuple[str, bytes | None]:
+        if isinstance(spec, dict):
+            try:
+                raw = json.dumps(spec, allow_nan=False, separators=(",", ":")).encode("utf-8")
+            except (TypeError, ValueError) as e:
+                raise MeshyniError("invalid_argument", f"Workflow spec is not serializable JSON: {e}") from e
+            _require(len(raw) <= _MAX_SPEC, "Workflow spec exceeds 256 KiB.", "resource_limit")
+            return "@stdin", raw
+        if isinstance(spec, str):
+            if allow_resume_token and spec == "@resume":
+                return "@resume", None
+            p = self._path(spec, suffix=_SCENE)
+            _require(p.stat().st_size <= _MAX_SPEC, "Workflow spec exceeds 256 KiB.", "resource_limit")
+            return spec, None
+        raise MeshyniError("invalid_argument", "spec must be a dict or project-relative .json path.")
+
+    def workflow_plan(self, spec: JSON | str, output: str | None = None, *,
+                      allow_write: bool = False, allow_render: bool = False,
+                      allow_cuda: bool = False, probe_gpu: bool = False) -> JSON:
+        for flag_name, flag_val in (("allow_write", allow_write), ("allow_render", allow_render),
+                                    ("allow_cuda", allow_cuda), ("probe_gpu", probe_gpu)):
+            _require(type(flag_val) is bool, f"{flag_name} must be boolean.")
+        spec_arg, stdin_data = self._spec_arg(spec)
+        if output is not None:
+            self._path(output, out=True, suffix=_SCENE)
+            out_arg = output
+        else:
+            out_arg = "@stdout"
+        flags: list[str] = []
+        if allow_write: flags.append("--allow-write")
+        if allow_render: flags.append("--allow-render")
+        if allow_cuda: flags.append("--allow-cuda")
+        if probe_gpu: flags.append("--probe-gpu")
+        data = self._run(["workflow", "plan", self.root, spec_arg, out_arg, *flags], stdin_data=stdin_data)
+        if output is not None:
+            self._path(output, suffix=_SCENE)
+            return _success("workflow_plan", data, output)
+        return _success("workflow_plan", data)
+
+    def workflow_execute(self, spec: JSON | str, run_dir: str, *,
+                         allow_write: bool = False, allow_render: bool = False,
+                         allow_cuda: bool = False, max_stages: int | None = None,
+                         resume: bool = False, atomic: bool = False) -> JSON:
+        for flag_name, flag_val in (("allow_write", allow_write), ("allow_render", allow_render),
+                                    ("allow_cuda", allow_cuda), ("resume", resume), ("atomic", atomic)):
+            _require(type(flag_val) is bool, f"{flag_name} must be boolean.")
+        if max_stages is not None:
+            _int("max_stages", max_stages, 0, 64)
+        if resume:
+            self._dir_existing(run_dir)
+        else:
+            self._path(run_dir, out=True)
+        spec_arg, stdin_data = self._spec_arg(spec, allow_resume_token=resume)
+        flags: list[str] = []
+        if allow_write: flags.append("--allow-write")
+        if allow_render: flags.append("--allow-render")
+        if allow_cuda: flags.append("--allow-cuda")
+        if resume: flags.append("--resume")
+        if atomic: flags.append("--atomic")
+        if max_stages is not None: flags.append(f"--max-stages={max_stages}")
+        data = self._run(["workflow", "execute", self.root, spec_arg, run_dir, *flags], stdin_data=stdin_data)
+        outputs = [run_dir]
+        for item in data.get("outputs", []):
+            if isinstance(item, str) and item not in outputs:
+                outputs.append(item)
+        return _success("workflow_execute", data, *outputs)
+
+    def workflow_operation(self, operation: str, params: JSON, run_dir: str, *,
+                           allow_write: bool = False, allow_render: bool = False,
+                           allow_cuda: bool = False, budgets: JSON | None = None) -> JSON:
+        """One native registered operation, with the same plan/receipt and permission gates.
+        Discover exact typed params via capabilities(operation). No shell or callbacks.
+        For a multi-stage job use workflow_execute with typed @stage dependencies.
+        """
+        _require(isinstance(operation, str) and 1 <= len(operation) <= 64 and
+                 all(c.isascii() and (c.isalnum() or c in "._-") for c in operation),
+                 "operation must be a bounded registered capability identifier.")
+        _require(type(params) is dict, "params must be a native argument object.")
+        _require(budgets is None or type(budgets) is dict, "budgets must be an object.")
+        spec = {"schema":"meshyni.workflow.v1", "workflow_id":"single_operation",
+                "stages":[{"id":"operation", "op":operation,"params":params}]}
+        if budgets is not None:
+            spec["budgets"]=budgets
+        result=self.workflow_execute(spec,run_dir,allow_write=allow_write,
+                                     allow_render=allow_render,allow_cuda=allow_cuda)
+        return _success("workflow_operation",result["data"],*result["outputs"])
+
+    def workflow_inspect(self, run_dir: str) -> JSON:
+        self._dir_existing(run_dir)
+        return _success("workflow_inspect", self._run(["workflow", "inspect", self.root, run_dir]))

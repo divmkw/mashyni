@@ -1,0 +1,13 @@
+{
+    "schema":"meshyni.shot_timeline.v1",
+    "fps":24,
+    "frames":48,
+    "clip":{"id":"Walk","loop":true},
+    "tracks":[
+        {"target":"camera.position","interpolation":"bezier","keys":[
+            {"frame":0,"value":[3,2,4],"in":[3,2,4],"out":[1,2,5]},
+            {"frame":47,"value":[-3,2,4],"in":[-1,2,5],"out":[-3,2,4]}
+        ]},
+        {"target":"camera.target","keys":[{"frame":0,"value":[0,0.8,0]}]}
+    ]
+}

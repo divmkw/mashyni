@@ -1,0 +1,14 @@
+{
+    "schema":"meshyni.shot_timeline.v1",
+    "source_kind":"native_character",
+    "fps":24,
+    "frames":25,
+    "clip":{"id":"IndependentBend","loop":false},
+    "tracks":[
+        {"target":"camera.position","interpolation":"bezier","keys":[
+            {"frame":0,"value":[0,1.45,0.85],"in":[0,1.45,0.85],"out":[0.15,1.45,0.95]},
+            {"frame":24,"value":[0.5,1.45,0.85],"in":[0.35,1.45,0.95],"out":[0.5,1.45,0.85]}
+        ]},
+        {"target":"camera.target","keys":[{"frame":0,"value":[0,1.45,0]}]}
+    ]
+}

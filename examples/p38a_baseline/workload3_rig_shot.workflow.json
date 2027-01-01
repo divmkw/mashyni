@@ -1,0 +1,76 @@
+{
+  "schema": "meshyni.workflow.v1",
+  "workflow_id": "baseline_w3_rig_shot",
+  "description": "Workload 3: imported rigged GLB posed at Walk 0.4s, composed on ground plane, inspected, and rendered on CPU",
+  "seed": 42,
+  "transaction": "resumable",
+  "budgets": {
+    "max_output_bytes": 33554432,
+    "max_estimated_seconds": 180.0,
+    "max_vram_mib": 4608,
+    "max_stages": 8
+  },
+  "stages": [
+    {
+      "id": "inspect_rig",
+      "op": "rig.inspect",
+      "params": {
+        "asset": "beacon_bot.glb",
+        "output": "@run:rig_inspect.json"
+      }
+    },
+    {
+      "id": "pose_walk",
+      "op": "rig.pose",
+      "depends_on": ["inspect_rig"],
+      "params": {
+        "asset": "beacon_bot.glb",
+        "clip": "Walk",
+        "seconds": 0.4,
+        "output": "@run:walk_posed.scene.json"
+      }
+    },
+    {
+      "id": "compose_shot",
+      "op": "scene.edit",
+      "params": {
+        "asset": "@stage:pose_walk.output",
+        "output": "@run:shot.scene.json",
+        "ops": [
+          {"op": "material", "name": "studio_floor", "base_color": [0.24, 0.27, 0.30], "roughness": 0.82},
+          {"op": "plane", "name": "floor", "size": [6.0, 6.0], "material": "studio_floor"},
+          {"op": "camera", "position": [2.8, 1.8, 3.6], "target": [0.0, 0.9, 0.0], "fov_y_degrees": 42},
+          {"op": "light", "direction": [-1.0, -2.0, -1.0], "intensity": 2.5}
+        ]
+      }
+    },
+    {
+      "id": "inspect_shot",
+      "op": "scene.inspect",
+      "params": {
+        "asset": "@stage:compose_shot.output",
+        "output": "@run:shot_inspect.json"
+      }
+    },
+    {
+      "id": "preview_shot",
+      "op": "render.preview",
+      "params": {
+        "asset": "@stage:compose_shot.output",
+        "width": 320,
+        "height": 240,
+        "output": "@run:shot_preview.ppm"
+      }
+    },
+    {
+      "id": "trace_shot",
+      "op": "render.trace",
+      "params": {
+        "asset": "@stage:compose_shot.output",
+        "width": 160, "height": 120, "spp": 4, "bounces": 3,
+        "backend": "cpu", "denoise": "off", "seed": 42,
+        "output": "@run:shot_trace.png"
+      }
+    }
+  ]
+}

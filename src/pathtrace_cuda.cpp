@@ -1,3 +1,4 @@
+#include "meshyni/rt_light_validation.hpp"
 #include "meshyni/trace_cache.hpp"
 #include <array>
 #include <cstring>
@@ -127,7 +128,7 @@ static_assert(std::is_trivially_copyable_v<Surface> && sizeof(Surface)==56);
 static_assert(std::is_trivially_copyable_v<Texture> && sizeof(Texture)==12);
 static_assert(std::is_trivially_copyable_v<F3> && sizeof(F3)==12);
 static_assert(std::is_trivially_copyable_v<View> && sizeof(View)==72);
-static_assert(std::is_trivially_copyable_v<Params> && sizeof(Params)==116);
+static_assert(std::is_trivially_copyable_v<Params> && sizeof(Params)==184);
 #endif
 #endif
 } // namespace
@@ -208,7 +209,7 @@ TraceResult CudaTraceSession::run(const PackedScene& scene,const Params& p,Trace
        p.samples<=0||p.samples>128||p.max_bounces<=0||p.max_bounces>12)
         fail("invalid trace dimensions, samples or bounce count");
     auto unit=[](F3 v){return finite_vector(v)&&std::abs(dot(v,v)-1.f)<.005f;};
-    if(!finite_vector(p.origin)||max_component(abs_components(p.origin))>1e8f||
+    if(!valid_extra_emitters(p)||!finite_vector(p.origin)||max_component(abs_components(p.origin))>1e8f||
        !unit(p.forward)||!unit(p.right)||!unit(p.up)||!unit(p.toward_light)||
        std::abs(dot(p.forward,p.right))>.005f||std::abs(dot(p.forward,p.up))>.005f||
        std::abs(dot(p.right,p.up))>.005f || !(p.tan_half_y>=1e-8f&&p.tan_half_y<=1e8f)||

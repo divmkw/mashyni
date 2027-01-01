@@ -1,0 +1,18 @@
+{"version":1,"ops":[
+  {"op":"material","name":"base","base_color":[0.09,0.12,0.18],"roughness":0.68},
+  {"op":"material","name":"clay","base_color":[0.24,0.59,0.71],"roughness":0.38},
+  {"op":"material","name":"copper","base_color":[0.8,0.44,0.18],"metallic":0.74,"roughness":0.28},
+  {"op":"material","name":"ivory","base_color":[0.88,0.89,0.87],"roughness":0.5},
+  {"op":"material","name":"checked","base_color":[1,1,1],"roughness":0.55,"base_color_texture":"checker.ppm"},
+  {"op":"cylinder","name":"plinth","radius":1.6,"height":0.22,"material":"base","translation":[0,0.6,0]},
+  {"op":"sphere","name":"sphere","radius":0.38,"material":"checked","parent":"plinth","translation":[-0.95,0.50,0.34]},
+  {"op":"capsule","name":"capsule","radius":0.19,"height":1.05,"material":"clay","parent":"plinth","translation":[0,0.64,0]},
+  {"op":"torus","name":"ring","major_radius":0.34,"minor_radius":0.09,"material":"copper","parent":"plinth","translation":[0.82,0.55,0]},
+  {"op":"transform","node":"ring","matrix":[1,0,0,0,0,0.342,0.9397,0,0,-0.9397,0.342,0,0.82,0.55,0,1]},
+  {"op":"curve_tube","name":"curve","points":[[-0.8,0.15,-0.65],[-0.52,0.47,-0.65],[-0.08,0.61,-0.65],[0.38,0.51,-0.65]],"radius":0.055,"material":"ivory","parent":"plinth"},
+  {"op":"extruded_text","name":"label","text":"MESHYNI 38","height":0.22,"depth":0.045,"parent":"plinth","material":"ivory","translation":[0,0.115,1.02]},
+  {"op":"ground","node":"plinth","floor_y":0},
+  {"op":"floor","name":"ground","size":[9,9],"material":"base"},
+  {"op":"frame_camera","node":"plinth","azimuth_degrees":18,"elevation_degrees":17,"aspect":1.77777777777778,"padding":1.13,"fov_y_degrees":42},
+  {"op":"light_preset","preset":"three_point"}
+]}

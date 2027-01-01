@@ -1,0 +1,65 @@
+{
+  "schema": "meshyni.p38_baseline_record.v1",
+  "status": "TEMPLATE_NOT_MEASURED",
+  "machine": {
+    "gpu": "NVIDIA GTX 1660 SUPER 6 GiB (target)",
+    "required_free_vram_mib": 1536,
+    "system_ram_gib": 9.5
+  },
+  "workloads": {
+    "workload1_procedural": {
+      "fixture": "examples/p38a_baseline/workload1_procedural.workflow.json",
+      "meshyni": {
+        "status": "NOT_RUN",
+        "wall_seconds_brief_to_editable_project": null,
+        "wall_seconds_render_verify": null,
+        "total_wall_seconds": null,
+        "tool_calls_count": null,
+        "cli_invocations_count": null,
+        "custom_python_json_glue_lines": null,
+        "retries_count": null,
+        "human_interventions_count": null,
+        "peak_ram_mib": null,
+        "peak_vram_mib": null,
+        "missing_features": []
+      },
+      "blender": {
+        "status": "NOT_RUN",
+        "total_wall_seconds": null,
+        "tool_calls_count": null,
+        "custom_python_json_glue_lines": null,
+        "peak_ram_mib": null,
+        "peak_vram_mib": null
+      }
+    },
+    "workload2_character_fit": {
+      "status": "BLOCKED_ON_38B_TO_E",
+      "reason": "Requires 3.8B-E character.fit, character.retopologize, character.surface_bake, character.groom, and character.autorig integration."
+    },
+    "workload3_rig_shot": {
+      "fixture": "examples/p38a_baseline/workload3_rig_shot.workflow.json",
+      "meshyni": {
+        "status": "NOT_RUN",
+        "wall_seconds_brief_to_editable_project": null,
+        "wall_seconds_render_verify": null,
+        "total_wall_seconds": null,
+        "tool_calls_count": null,
+        "cli_invocations_count": null,
+        "custom_python_json_glue_lines": null,
+        "retries_count": null,
+        "human_interventions_count": null,
+        "peak_ram_mib": null,
+        "peak_vram_mib": null,
+        "missing_features": ["inline keyframed animation timelines (3.8F)", "auto-framing presets (3.8F)"]
+      },
+      "blender": {
+        "status": "NOT_RUN",
+        "total_wall_seconds": null,
+        "tool_calls_count": null,
+        "custom_python_json_glue_lines": null,
+        "peak_ram_mib": null,
+        "peak_vram_mib": null
+      }
+    }
+  }
+}

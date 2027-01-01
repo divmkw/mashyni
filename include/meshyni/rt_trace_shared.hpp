@@ -230,7 +230,8 @@ MESHYNI_HD float trace_light_visibility(View view,F3 start,F3 light,int traversa
 // Integrated incident intensity I becomes radiance I/Omega for a uniform
 // solid-angle cone. Sub-resolution cones (Omega<1e-8 sr) are regularized
 // to keep their radiance bounded in the float renderer.
-MESHYNI_HD float trace_delta_sun_weight(const Surface& m,Params p,F3 n,F3 geom,F3 wo,bool entering,F3& wi) {
+template<class LightParams>
+MESHYNI_HD float trace_delta_sun_weight(const Surface& m,const LightParams& p,F3 n,F3 geom,F3 wo,bool entering,F3& wi) {
     wi=normalize(reflect(-wo,n));
     if(!(m.optical_model==1||m.optical_model==2) || !(p.light_cone_one_minus_cos>0.f)
        || !(p.light_intensity>0.f) || !(dot(n,wo)>0.f) || !(dot(geom,wi)>0.f))return 0.f;
@@ -243,6 +244,36 @@ MESHYNI_HD float trace_delta_sun_weight(const Surface& m,Params p,F3 n,F3 geom,F
         dielectric_fresnel(dot(n,wo),entering?1.f:m.ior,entering?m.ior:1.f,ct);
     const float weight=(p.light_intensity/fmaxf(1e-8f,directional_cone_solid_angle(p.light_cone_one_minus_cos)))*f;
     return finite_float(weight)?weight:0.f;
+}
+// Evaluate one independently visible directional emitter; the key uses the
+// legacy arithmetic/RNG path and the two optional entries are additive.
+template<bool OpaqueIsotropic, class LightParams>
+MESHYNI_HD void trace_direct(View view,const Surface& m,const LightParams& light,
+    F3 n,F3 geom,F3 wo,F3 pos,F3 start,F3 color,int optical,bool entering,bool directional,
+    const AnisoFrame& frame,F3 throughput,int traversal_mode,unsigned& state,F3& radiance) {
+    if(optical!=0 && light.light_cone_one_minus_cos>0.f) {
+        F3 mirror;
+        const float delta_weight=trace_delta_sun_weight(m,light,n,geom,wo,entering,mirror);
+        if(delta_weight>0.f) {
+            const float visible=trace_light_visibility<OpaqueIsotropic>(view,start,mirror,traversal_mode);
+            const F3 contribution=throughput*light.light_color*(delta_weight*visible);
+            if(trace_finite(contribution))radiance=radiance+contribution;
+        }
+    }
+    const F3 sun_direction=(light.light_intensity>0.f&&optical!=2) ? sample_directional_cone(light.toward_light,light.light_cone_one_minus_cos,state):light.toward_light;
+    const float cosine=dot(n,sun_direction);
+    const float gc=dot(geom,sun_direction);
+    const bool front=cosine>0.f && gc>0.f;
+    const bool rear=optical==1 && m.tissue_transmission>0.f && cosine<0.f && gc<0.f;
+    if(light.light_intensity>0.f && optical!=2 && (front||rear)) {
+        const float vis=trace_light_visibility<OpaqueIsotropic>(view,front?start:trace_offset(pos,-geom),sun_direction,traversal_mode);
+        if(vis>0.f) {
+            F3 f=optical==1?tissue_eval(m,color,n,wo,sun_direction):
+                (directional?aniso_eval(m,color,n,wo,sun_direction,frame):brdf_eval(m,color,n,wo,sun_direction));
+            F3 contribution=throughput*f*light.light_color*(fabsf(cosine)*light.light_intensity*vis);
+            if(trace_finite(contribution)) radiance=radiance+contribution;
+        }
+    }
 }
 template<bool OpaqueIsotropic = false>
 MESHYNI_HD F3 trace_sample(View view,Params params,Ray ray,unsigned& state) {
@@ -276,29 +307,9 @@ MESHYNI_HD F3 trace_sample(View view,Params params,Ray ray,unsigned& state) {
         // ray_origin + t*direction for distant cameras).
         const F3 pos=tr.p[0]*w+tr.p[1]*hit.u+tr.p[2]*hit.v;
         const F3 start=trace_offset(pos,geom);
-        if(optical!=0 && params.light_cone_one_minus_cos>0.f) {
-            F3 mirror;
-            const float delta_weight=trace_delta_sun_weight(m,params,n,geom,wo,entering,mirror);
-            if(delta_weight>0.f) {
-                const float visible=trace_light_visibility<OpaqueIsotropic>(view,start,mirror,params.traversal_mode);
-                const F3 contribution=throughput*params.light_color*(delta_weight*visible);
-                if(trace_finite(contribution))radiance=radiance+contribution;
-            }
-        }
-        const F3 sun_direction=(params.light_intensity>0.f&&optical!=2) ? sample_directional_cone(params.toward_light,params.light_cone_one_minus_cos,state):params.toward_light;
-        const float cosine=dot(n,sun_direction);
-        const float gc=dot(geom,sun_direction);
-        const bool front=cosine>0.f && gc>0.f;
-        const bool rear=optical==1 && m.tissue_transmission>0.f && cosine<0.f && gc<0.f;
-        if(params.light_intensity>0.f && optical!=2 && (front||rear)) {
-            const float vis=trace_light_visibility<OpaqueIsotropic>(view,front?start:trace_offset(pos,-geom),sun_direction,params.traversal_mode);
-            if(vis>0.f) {
-                F3 f=optical==1?tissue_eval(m,color,n,wo,sun_direction):
-                    (directional?aniso_eval(m,color,n,wo,sun_direction,frame):brdf_eval(m,color,n,wo,sun_direction));
-                F3 contribution=throughput*f*params.light_color*(fabsf(cosine)*params.light_intensity*vis);
-                if(trace_finite(contribution)) radiance=radiance+contribution;
-            }
-        }
+        trace_direct<OpaqueIsotropic>(view,m,params,n,geom,wo,pos,start,color,optical,entering,directional,frame,throughput,params.traversal_mode,state,radiance);
+        for(int i=0;i<params.extra_count;++i)
+            trace_direct<OpaqueIsotropic>(view,m,params.extras[i],n,geom,wo,pos,start,color,optical,entering,directional,frame,throughput,params.traversal_mode,state,radiance);
         if(bounce+1>=params.max_bounces) break;
         const BrdfSample sampled=optical==1?sample_tissue(m,color,n,wo,state):
             (optical==2?sample_dielectric(m,n,wo,entering,state):

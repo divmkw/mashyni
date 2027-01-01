@@ -79,6 +79,7 @@ unsigned char srgb(double linear) {
 struct Frame {
     int width,height; double tan_x,tan_y;
     Vec3 toward_light; const Light& light;
+    const std::vector<NamedLight>& extras; std::array<Vec3,max_additional_lights> extra_directions{};
     std::vector<Pixel> rgb;
     std::vector<double> inverse_depth;
     std::uint64_t candidates{};
@@ -108,6 +109,19 @@ struct Frame {
             inverse_depth[idx]=iz;
             auto n=unit(a.normal_z*w0+b.normal_z*w1+c.normal_z*w2);
             double lambert=std::max(0.,dot(n,toward_light));
+            if(!extras.empty()) {
+                Vec3 incident{.12,.12,.12};
+                auto add=[&](const Light& l,double cosine) {
+                    // Avoid 0 * inf in extreme but valid legacy preview HDR scenes.
+                    if(cosine<=0 || l.intensity==0) return;
+                    incident=incident+l.color*(cosine*l.intensity);
+                };
+                add(light,lambert);
+                for(std::size_t j=0;j<extras.size();++j) add(extras[j].light,std::max(0.,dot(n,extra_directions[j])));
+                auto ch=[](double v,double i){return srgb(v==0 ? 0.:v*i);};
+                rgb[idx]={ch(base.x,incident.x),ch(base.y,incident.y),ch(base.z,incident.z)};
+                continue;
+            }
             auto channel=[&](double albedo,double light_color) {
                 if(albedo==0 || light_color==0 || lambert==0) return srgb(albedo*.12);
                 return srgb(albedo*(.12+lambert*light.intensity*light_color));
@@ -132,8 +146,15 @@ void render_ppm(const Scene& scene,const std::filesystem::path& path,const Rende
     double ty=std::tan(camera.fov_y_degrees*(std::numbers::pi/360.)),tx=ty*settings.width/settings.height;
     if(!(ty>=1e-12 && tx>=1e-12 && ty<=1e18 && tx<=1e18)) fail("render: unsupported field of view");
     std::size_t pixels=std::size_t(settings.width)*settings.height;
-    Frame f{int(settings.width),int(settings.height),tx,ty,unit(scene.light.direction)*-1,scene.light,
+    Frame f{int(settings.width),int(settings.height),tx,ty,unit(scene.light.direction)*-1,scene.light,scene.additional_lights,{},
             std::vector<Pixel>(pixels,background),std::vector<double>(pixels,0)};
+    if(!scene.additional_lights.empty()&&scene.light.angular_radius_degrees!=0.)
+        fail("multi-light preview supports hard directional emitters only; use path tracing for angular lights");
+    for(std::size_t j=0;j<scene.additional_lights.size();++j) {
+        const auto& e=scene.additional_lights[j].light;
+        if(e.angular_radius_degrees!=0.)fail("multi-light preview supports hard directional emitters only; use path tracing for angular lights");
+        f.extra_directions[j]=unit(e.direction)*-1;
+    }
     std::size_t triangles=0;
     for(std::size_t ni=0;ni<scene.nodes.size();++ni) {
         const auto& world=worlds[ni]; Normals normals(world);

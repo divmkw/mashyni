@@ -1,0 +1,116 @@
+{
+  "schema": "meshyni.workflow.v1",
+  "workflow_id": "p38f_native_character",
+  "description": "Original calibrated synthetic fixture to editable asset, real topology/bake/groom/rig and two native exports. No photo likeness or external assets.",
+  "seed": 37,
+  "transaction": "resumable",
+  "budgets": {
+    "max_output_bytes": 402653184,
+    "max_estimated_seconds": 1800,
+    "max_vram_mib": 0,
+    "max_stages": 10
+  },
+  "stages": [
+    {
+      "id": "fit",
+      "op": "character.fit",
+      "params": {
+        "reference_manifest": "examples/p38b_character/calibrated_synthetic_spec.json",
+        "output": "@run:fit.json"
+      }
+    },
+    {
+      "id": "topology",
+      "op": "character.retopologize",
+      "params": {
+        "asset": "@stage:fit.output",
+        "output": "@run:topology.json",
+        "tier": "medium",
+        "uv_resolution": 512
+      }
+    },
+    {
+      "id": "bake",
+      "op": "character.surface_bake",
+      "params": {
+        "low_asset": "@stage:topology.output",
+        "high_asset": "@stage:fit.output",
+        "output": "@run:baked.json",
+        "bundle": "@run:bake-maps",
+        "bake_resolution": 128
+      }
+    },
+    {
+      "id": "groom",
+      "op": "character.groom",
+      "params": {
+        "asset": "@stage:bake.output",
+        "output": "@run:groom.json",
+        "scalp_strands": 120,
+        "seed": 37
+      }
+    },
+    {
+      "id": "rig",
+      "op": "character.autorig",
+      "params": {
+        "asset": "@stage:groom.output",
+        "output": "@run:rig.json",
+        "facial_shapes": true,
+        "motion": {
+          "name": "ArmBend",
+          "frames": [
+            {
+              "seconds": 0,
+              "fk": {
+                "elbow.left": 0
+              }
+            },
+            {
+              "seconds": 0.5,
+              "fk": {
+                "elbow.left": 0.25
+              }
+            },
+            {
+              "seconds": 1,
+              "fk": {
+                "elbow.left": 0
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "qa",
+      "op": "character.validate",
+      "params": {
+        "asset": "@stage:rig.output",
+        "output": "@run:validation.json",
+        "deep": false
+      }
+    },
+    {
+      "id": "native_scene",
+      "op": "asset.export",
+      "params": {
+        "asset": "@stage:rig.output",
+        "format": "scene",
+        "output": "@run:character.scene.json",
+        "normal_map": "@run:skin_normal.ppm",
+        "bake_bundle": "@stage:bake.bundle"
+      }
+    },
+    {
+      "id": "glb",
+      "op": "asset.export",
+      "params": {
+        "asset": "@stage:rig.output",
+        "format": "glb",
+        "allow_geometry_only": true,
+        "output": "@run:character.glb"
+      }
+    }
+  ]
+}

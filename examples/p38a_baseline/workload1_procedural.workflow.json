@@ -1,0 +1,76 @@
+{
+  "schema": "meshyni.workflow.v1",
+  "workflow_id": "baseline_w1_procedural",
+  "description": "Workload 1: simple procedural asset (boxes + plane + materials + inspect + CPU preview + CPU trace)",
+  "seed": 42,
+  "transaction": "resumable",
+  "budgets": {
+    "max_output_bytes": 16777216,
+    "max_estimated_seconds": 120.0,
+    "max_vram_mib": 4608,
+    "max_stages": 8
+  },
+  "stages": [
+    {
+      "id": "author_scene",
+      "op": "scene.edit",
+      "params": {
+        "asset": "@new",
+        "output": "@run:beacon.scene.json",
+        "ops": [
+          {"op": "material", "name": "slate", "base_color": [0.18, 0.21, 0.24], "roughness": 0.78},
+          {"op": "material", "name": "cobalt", "base_color": [0.06, 0.22, 0.56], "roughness": 0.36, "metallic": 0.15},
+          {"op": "material", "name": "amber", "base_color": [0.95, 0.42, 0.06], "roughness": 0.28},
+          {"op": "plane", "name": "ground", "size": [6.0, 6.0], "material": "slate"},
+          {"op": "box", "name": "plinth", "size": [1.8, 0.24, 1.4], "material": "cobalt", "translation": [0.0, 0.12, 0.0]},
+          {"op": "box", "name": "beacon_core", "size": [0.85, 0.9, 0.85], "material": "amber", "translation": [0.0, 0.69, 0.0]},
+          {"op": "camera", "position": [3.1, 2.2, 4.0], "target": [0.0, 0.45, 0.0], "fov_y_degrees": 40},
+          {"op": "light", "direction": [-1.0, -2.0, -1.2], "intensity": 2.4}
+        ]
+      }
+    },
+    {
+      "id": "inspect_scene",
+      "op": "scene.inspect",
+      "params": {
+        "asset": "@stage:author_scene.output",
+        "output": "@run:inspect.json"
+      }
+    },
+    {
+      "id": "topology_check",
+      "op": "model.topology",
+      "params": {
+        "asset": "@stage:author_scene.output",
+        "mesh_index": 1,
+        "check_intersections": true,
+        "output": "@run:topology.json"
+      }
+    },
+    {
+      "id": "preview_ppm",
+      "op": "render.preview",
+      "params": {
+        "asset": "@stage:author_scene.output",
+        "width": 320,
+        "height": 240,
+        "output": "@run:preview.ppm"
+      }
+    },
+    {
+      "id": "trace_cpu",
+      "op": "render.trace",
+      "params": {
+        "asset": "@stage:author_scene.output",
+        "width": 160,
+        "height": 120,
+        "spp": 4,
+        "bounces": 3,
+        "backend": "cpu",
+        "denoise": "off",
+        "seed": 42,
+        "output": "@run:trace.png"
+      }
+    }
+  ]
+}

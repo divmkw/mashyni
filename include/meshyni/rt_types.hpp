@@ -15,6 +15,8 @@ struct View {
   int ordered_clear_shadows{0}; // canonical mixed/clear scene only; binary opaque shadows stay any-hit
   const unsigned* source_ids{}; // null = legacy first-hit tie rule; otherwise packed triangle -> source ordinal
 };
+struct Emitter { F3 toward_light,light_color; float light_intensity,light_cone_one_minus_cos; };
+constexpr int max_extra_emitters=2;
 struct Params {
   F3 origin,forward,right,up;
   float tan_half_y,aspect;
@@ -23,5 +25,6 @@ struct Params {
   float light_cone_one_minus_cos{0.f};
   int sampling_mode{0};  // 0 legacy random; 1 opt-in stratified
   int traversal_mode{0}; // 0 legacy; 1 opt-in cached-near traversal
+  int extra_count{0}; Emitter extras[max_extra_emitters]{};
 };
 } // namespace meshyni::rt

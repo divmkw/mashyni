@@ -139,17 +139,25 @@ J encode(const Scene& s) {
         for (double x:n.local.m) finite(x,"node.local");
         nodes.push_back({{"name",text(n.name)},{"parent",n.parent},{"local",n.local.m},{"meshes",n.meshes}});
     }
-    const auto& c=s.camera; const auto& l=s.light;
-    J light={{"direction",out(l.direction)},{"color",out(l.color)},{"intensity",finite(l.intensity,"light.intensity")}};
-    if(l.angular_radius_degrees!=0.) light["angular_radius_degrees"]=finite(l.angular_radius_degrees,"light.angular_radius_degrees");
-    return {{"format","meshyni.scene"},{"version",1},{"units","meters"},{"handedness","right"},{"up_axis","+Y"},
+    const auto& c=s.camera;
+    const auto encode_light=[](const Light& l) {
+        J j={{"direction",out(l.direction)},{"color",out(l.color)},{"intensity",finite(l.intensity,"light.intensity")}};
+        if(l.angular_radius_degrees!=0.) j["angular_radius_degrees"]=finite(l.angular_radius_degrees,"light.angular_radius_degrees");
+        return j;
+    };
+    J result={{"format","meshyni.scene"},{"version",1},{"units","meters"},{"handedness","right"},{"up_axis","+Y"},
             {"matrix_layout","column-major"},{"materials",std::move(mats)},{"meshes",std::move(meshes)},{"nodes",std::move(nodes)},
             {"camera",{{"position",out(c.position)},{"target",out(c.target)},{"up",out(c.up)},{"fov_y_degrees",finite(c.fov_y_degrees,"fov_y_degrees")}}},
-            {"light",std::move(light)}};
+            {"light",encode_light(s.light)}};
+    for(const auto& e:s.additional_lights) {
+        auto j=encode_light(e.light);j["id"]=e.id;
+        result["additional_lights"].push_back(std::move(j));
+    }
+    return result;
 }
 
 Scene decode(const J& r) {
-    fields(r,"scene",{"format","version","units","handedness","up_axis","matrix_layout","materials","meshes","nodes","camera","light"});
+    fields(r,"scene",{"format","version","units","handedness","up_axis","matrix_layout","materials","meshes","nodes","camera","light"},{"additional_lights"});
     if (r.at("format")!="meshyni.scene") bad("not a meshyni.scene file");
     if (nonnegative<std::uint32_t>(r.at("version"),"version")!=1) bad("unsupported schema version (expected 1)");
     if (r.at("units")!="meters" || r.at("handedness")!="right" || r.at("up_axis")!="+Y" || r.at("matrix_layout")!="column-major")
@@ -203,10 +211,20 @@ Scene decode(const J& r) {
     const auto& c=r.at("camera"); fields(c,"camera",{"position","target","up","fov_y_degrees"});
     s.camera.position=vec3(c.at("position"),"camera.position"); s.camera.target=vec3(c.at("target"),"camera.target");
     s.camera.up=vec3(c.at("up"),"camera.up"); s.camera.fov_y_degrees=number(c.at("fov_y_degrees"),"camera.fov_y_degrees");
-    const auto& l=r.at("light"); fields(l,"light",{"color","direction","intensity"},{"angular_radius_degrees"});
-    s.light.direction=vec3(l.at("direction"),"light.direction"); s.light.color=vec3(l.at("color"),"light.color");
-    s.light.intensity=number(l.at("intensity"),"light.intensity");
-    if(l.contains("angular_radius_degrees")) s.light.angular_radius_degrees=number(l.at("angular_radius_degrees"),"light.angular_radius_degrees");
+    const auto read_light=[](const J& j) {
+        Light l;
+        l.direction=vec3(j.at("direction"),"light.direction");
+        l.color=vec3(j.at("color"),"light.color");
+        l.intensity=number(j.at("intensity"),"light.intensity");
+        if(j.contains("angular_radius_degrees")) l.angular_radius_degrees=number(j.at("angular_radius_degrees"),"light.angular_radius_degrees");
+        return l;
+    };
+    const auto& key=r.at("light");fields(key,"light",{"color","direction","intensity"},{"angular_radius_degrees"});
+    s.light=read_light(key);
+    if(r.contains("additional_lights")) for(const auto& j:array(r.at("additional_lights"),max_additional_lights,"additional_lights")) {
+        fields(j,"additional light",{"id","color","direction","intensity"},{"angular_radius_degrees"});
+        s.additional_lights.push_back({string(j.at("id"),"light.id"),read_light(j)});
+    }
     validate_scene(s); return s;
 }
 

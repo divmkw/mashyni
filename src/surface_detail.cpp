@@ -2,7 +2,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <limits>
+#include <numeric>
+#include <queue>
 #include <stdexcept>
 namespace meshyni::surface {
 namespace {
@@ -123,20 +126,82 @@ UvReport inspect_uv(const Mesh &m, unsigned resolution) {
   std::sort(ordered.begin(), ordered.end(), [](auto &a, auto &b) {
     return a.b.l < b.b.l || (a.b.l == b.b.l && a.id < b.id);
   });
-  Id budget = 0;
-  for (Id i = 0; i < ordered.size(); ++i) {
-    auto &e = ordered[i];
-    auto a = face(m, e.id);
-    for (Id j = i + 1; j < ordered.size() && ordered[j].b.l < e.b.r; ++j) {
-      require(++budget <= 10000000,
-              "surface: UV overlap comparison budget exceeded");
-      auto &c = ordered[j];
-      if (c.b.t >= e.b.b || c.b.b <= e.b.t)
-        continue;
-      auto b = face(m, c.id);
-      if (!disjoint_on_edges(a, b) && !disjoint_on_edges(b, a))
-        ++s.overlapping_pairs;
+  // Sweep in X. The active set contains exactly the earlier intervals with
+  // right edge > the current left edge. Index active Y intervals by their top
+  // edge and keep the largest active bottom edge of every segment-tree node.
+  // A prefix query with top < current bottom and max(bottom) > current top
+  // visits exactly the strict two-dimensional AABB candidates, including
+  // those from invalid/out-of-range UVs that still need diagnostics.
+  // Unlike the old X-only budget, vertically disjoint strips cannot exhaust
+  // the 10M narrow-phase allowance. Every surviving pair still uses the same
+  // original strict-interior SAT predicate (including its epsilon).
+  if (ordered.empty())
+    return s;
+  const Id n = ordered.size();
+  std::vector<Id> y_order(n), y_rank(n);
+  std::iota(y_order.begin(), y_order.end(), Id{0});
+  std::sort(y_order.begin(), y_order.end(), [&](Id a, Id b) {
+    const auto &x = ordered[a], &y = ordered[b];
+    return x.b.t < y.b.t || (x.b.t == y.b.t && x.id < y.id);
+  });
+  for (Id i = 0; i < n; ++i)
+    y_rank[y_order[i]] = i;
+  Id leaves = 1, height = 0;
+  while (leaves < n) {
+    leaves *= 2;
+    ++height;
+  }
+  constexpr Id pair_budget = 10000000;
+  constexpr double inactive = -std::numeric_limits<double>::infinity();
+  std::vector<double> max_bottom(2 * leaves, inactive);
+  auto set_bottom = [&](Id i, double bottom) {
+    Id node = leaves + y_rank[i];
+    max_bottom[node] = bottom;
+    while ((node /= 2) != 0)
+      max_bottom[node] = std::max(max_bottom[2 * node], max_bottom[2 * node + 1]);
+  };
+  // At most one insertion/removal per triangle; tie by original sweep index
+  // for deterministic traversal. Endpoints touching only at X or Y are
+  // excluded just as in the original sweep.
+  using Expiry = std::pair<double, Id>;
+  std::priority_queue<Expiry, std::vector<Expiry>, std::greater<Expiry>> expiry;
+  Id candidates = 0, visits = 0;
+  // A visited internal node either contains a reported leaf, shares the one
+  // prefix-boundary path, or is a pruned child of such a node. Hence this
+  // explicit bound covers tree traversal for every accepted exact pair plus
+  // every query, independent of the magnitude or aspect ratio of UVs.
+  const Id visit_budget = 2 * (height + 1) * (n + pair_budget + 1);
+  for (Id i = 0; i < n; ++i) {
+    const auto &e = ordered[i];
+    while (!expiry.empty() && expiry.top().first <= e.b.l) {
+      set_bottom(expiry.top().second, inactive);
+      expiry.pop();
     }
+    const Id prefix = static_cast<Id>(std::lower_bound(
+        y_order.begin(), y_order.end(), e.b.b, [&](Id j, double bottom) {
+          return ordered[j].b.t < bottom;
+        }) - y_order.begin());
+    const auto a = face(m, e.id);
+    auto query = [&](auto &&self, Id node, Id lo, Id hi) -> void {
+      require(++visits <= visit_budget, "surface: UV broad-phase visit budget exceeded");
+      if (lo >= prefix || max_bottom[node] <= e.b.t)
+        return;
+      if (hi - lo == 1) {
+        require(++candidates <= pair_budget,
+                "surface: UV overlap comparison budget exceeded");
+        const auto b = face(m, ordered[y_order[lo]].id);
+        if (!disjoint_on_edges(a, b) && !disjoint_on_edges(b, a))
+          ++s.overlapping_pairs;
+        return;
+      }
+      const Id mid = lo + (hi - lo) / 2;
+      self(self, 2 * node, lo, mid);
+      self(self, 2 * node + 1, mid, hi);
+    };
+    if (prefix)
+      query(query, 1, 0, leaves);
+    set_bottom(i, e.b.b);
+    expiry.emplace(e.b.r, i);
   }
   return s;
 }

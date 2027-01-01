@@ -1,0 +1,104 @@
+{
+  "schema": "meshyni.character_fit.v1",
+  "initial_proportions": {
+    "resolution": 1,
+    "pose": "a_pose",
+    "stature_m": 1.72,
+    "shoulder_width": 1.0
+  },
+  "active_parameters": ["stature_m", "shoulder_width"],
+  "synthetic_ground_truth_proportions": {
+    "resolution": 1,
+    "pose": "a_pose",
+    "stature_m": 1.80,
+    "shoulder_width": 1.12
+  },
+  "options": {
+    "huber_px": 1.5,
+    "outer_iterations": 3,
+    "max_inner_iterations": 48,
+    "bilateral_symmetry_prior": true
+  },
+  "views": [
+    {
+      "name": "front_ortho",
+      "width": 512,
+      "height": 640,
+      "held_out": false,
+      "calibration": {
+        "kind": "metric_calibrated",
+        "scale_uncertainty_fraction": 0.0
+      },
+      "appearance": {
+        "has_reference_color": false,
+        "treat_color_as_geometry": false
+      },
+      "camera": {
+        "projection": "orthographic",
+        "position": [0.0, 0.92, 3.2],
+        "target": [0.0, 0.92, 0.0],
+        "up": [0.0, 1.0, 0.0],
+        "fx": 260.0,
+        "fy": 260.0,
+        "cx": 256.0,
+        "cy": 320.0
+      }
+    },
+    {
+      "name": "side_left_ortho",
+      "width": 512,
+      "height": 640,
+      "held_out": false,
+      "calibration": {
+        "kind": "metric_calibrated",
+        "scale_uncertainty_fraction": 0.0
+      },
+      "camera": {
+        "projection": "orthographic",
+        "position": [3.2, 0.92, 0.0],
+        "target": [0.0, 0.92, 0.0],
+        "up": [0.0, 1.0, 0.0],
+        "fx": 260.0,
+        "fy": 260.0,
+        "cx": 256.0,
+        "cy": 320.0
+      }
+    },
+    {
+      "name": "held_out_three_quarter_persp",
+      "width": 512,
+      "height": 640,
+      "held_out": true,
+      "calibration": {
+        "kind": "metric_calibrated",
+        "scale_uncertainty_fraction": 0.0
+      },
+      "camera": {
+        "projection": "perspective",
+        "position": [2.0, 0.92, 2.5],
+        "target": [0.0, 0.92, 0.0],
+        "up": [0.0, 1.0, 0.0],
+        "fx": 900.0,
+        "fy": 900.0,
+        "cx": 256.0,
+        "cy": 320.0
+      }
+    }
+  ],
+  "annotations": [
+    {"view": 0, "landmark": "head.crown", "pixel": [256.0, 89.023256]},
+    {"view": 0, "landmark": "shoulder.left.acromion", "pixel": [312.909303, 203.353343]},
+    {"view": 0, "landmark": "shoulder.right.acromion", "pixel": [199.090697, 203.353343]},
+    {"view": 0, "landmark": "torso.pelvis_pubic", "pixel": [256.0, 341.525581]},
+    {"view": 0, "landmark": "torso.sternum_mid", "pixel": [256.0, 235.239244]},
+    {"view": 1, "landmark": "head.crown", "pixel": [256.0, 89.023256]},
+    {"view": 1, "landmark": "shoulder.left.acromion", "pixel": [259.32371, 203.353343]},
+    {"view": 1, "landmark": "torso.pelvis_pubic", "pixel": [227.430233, 341.525581]},
+    {"view": 1, "landmark": "torso.sternum_mid", "pixel": [225.38474, 235.239244]},
+    {"view": 2, "landmark": "head.crown", "pixel": [256.0, 70.06808]},
+    {"view": 2, "landmark": "shoulder.left.acromion", "pixel": [308.36532, 188.68203]},
+    {"view": 2, "landmark": "shoulder.right.acromion", "pixel": [212.20391, 199.37384]},
+    {"view": 2, "landmark": "torso.pelvis_pubic", "pixel": [236.17291, 343.90794]},
+    {"view": 2, "landmark": "torso.sternum_mid", "pixel": [234.71042, 225.67891]}
+  ]
+}

@@ -19,9 +19,10 @@ print(preview["outputs"])                                 # ["preview.ppm"]
 ```
 
 The engine path is trusted **host configuration**, never a tool argument. Without
-an explicit path the SDK checks this installation's own `build-p5/meshyni`, then
-`build-p37/meshyni`. An older binary must be explicitly rebuilt to expose new
-native operations (`agent-scene` requires Phase 5). With an installed package,
+an explicit path the SDK checks this installation's own `build-p38`, `build-p5`,
+`build-p37`, then `build`. An older binary must be explicitly rebuilt to expose new
+native operations (`agent-scene` requires Phase 5; `capabilities` / `workflow` require
+Phase 3.8A). With an installed package,
 supply an explicit absolute executable path. `timeout_s` defaults to 60 s;
 maximum 300 s. Each native launch uses fixed positional arguments, no shell,
 a minimal environment and bounded stdout/stderr. Linux and a local filesystem
@@ -80,3 +81,15 @@ scene → preview cheaply → explicitly request traced output if worthwhile.
 
 ### Opt-in optimized tracing
 `trace_opt(asset, output, width=160, height=120, spp=2, bounces=2, backend="cpu", bvh="median", batch="interactive", traversal="cached", sampling="random")` accepts the explicit validated modes. CUDA offline and cached traversal passed raw bit parity with fixed median tree. `bvh="sah12"` is experimental (strict moving-camera raw parity not yet met); `sampling="stratified"` changes sample positions intentionally. `sequence(..., backend="cuda-path-opt")` chooses median + cached + offline on CUDA. Existing methods retain original behavior. MCP only exposes these as bounded render tools when render permission is enabled.
+
+### Phase 3.8A capability audit and transactional workflows
+- `capabilities(operation=None)`: returns the audited `meshyni.capabilities.v1` JSON catalog covering CLI, SDK, MCP, `agent-scene` operations (`material`, `edit_material`, `box`, `plane`, `transform`, `assign_material`, `camera`, `light`), limits, and explicit `unsupported` status + `remediation` for unimplemented 3.8B–F hooks.
+- `workflow_plan(spec, output=None, allow_write=False, allow_render=False, allow_cuda=False, probe_gpu=False)`: pure dry-run planning (`spec` dict or relative `.json`), validating dependencies (`depends_on` / `@stage:<id>.output`), permissions, output-size/time/VRAM bounds (`<= 4608 MiB`, leaving `1536 MiB` free headroom), and unsupported diagnostics. Passing `output=None` writes zero files.
+- `workflow_execute(spec, run_dir, allow_write=False, allow_render=False, allow_cuda=False, max_stages=None, resume=False, atomic=False)`: bounded checkpointed execution (`resumable` default with `@run:<subpath>` / atomic `linkat` no-clobber outputs, `--max-stages` pause, `--resume` with SHA-256 checkpoint verification, or `atomic=True` rollback-on-failure).
+- `workflow_inspect(run_dir)`: read-only integrity check verifying `workflow.plan.json`, `manifest.json`, checkpoints, lineage, and output SHA-256 checksums. See `docs/WORKFLOW_SCHEMA.md`.
+
+### Phase 3.8F — native direct operations and chunked shot scheduling
+
+Call capabilities(operation) to discover the exact registered native arguments. Use workflow_operation(operation, params, run_dir, allow_write=True, allow_render=..., allow_cuda=...) for a single operation with a verifiable run receipt; use workflow_execute for dependency DAGs. Typed output references can name a declared role, e.g. @stage:pose.output_scene or @stage:bake.bundle.
+
+For a separate native shot-sequence manifest (meshyni.shot.v1), call shot_sequence(manifest, output, max_new=96, resume=False, allow_write=True, allow_render=True, allow_cuda=False). Each call renders at most the smaller of max_new and the manifest chunk_size (both bounded by 96). If complete is false, call the same method with the same manifest and output, resume=True and explicit permissions; the native engine verifies already committed frame receipts and manifest identity before reuse. A complete shot can contain up to the native 3600-frame timeline bound, subject to native size/work budgets. Existing output requires explicit resume, CUDA profiles require allow_cuda=True, and invalid snapshots or changed artifacts fail. No video/audio mux or silent fallback. The opt-in MCP shot_sequence tool uses the same operator permissions and explicit resume. The native shot.render_sequence workflow stage is instead one complete ≤96-frame range published transactionally as a flat artifact bundle.

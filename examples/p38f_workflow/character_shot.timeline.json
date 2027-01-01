@@ -1,0 +1,67 @@
+{
+  "schema": "meshyni.shot_timeline.v1",
+  "fps": 2,
+  "frames": 3,
+  "clip": {
+    "id": "step",
+    "loop": false
+  },
+  "tracks": [
+    {
+      "target": "camera.position",
+      "interpolation": "linear",
+      "keys": [
+        {
+          "frame": 0,
+          "value": [
+            2.0,
+            1.45,
+            3.6
+          ]
+        },
+        {
+          "frame": 2,
+          "value": [
+            1.4,
+            1.5,
+            3.8
+          ]
+        }
+      ]
+    },
+    {
+      "target": "camera.target",
+      "keys": [
+        {
+          "frame": 0,
+          "value": [
+            0.0,
+            0.92,
+            0.0
+          ]
+        },
+        {
+          "frame": 2,
+          "value": [
+            0.0,
+            0.92,
+            0.0
+          ]
+        }
+      ]
+    },
+    {
+      "target": "camera.fov_y_degrees",
+      "keys": [
+        {
+          "frame": 0,
+          "value": [
+            34.0
+          ]
+        }
+      ]
+    }
+  ],
+  "source_kind": "native_character",
+  "native_normal_map": "skin_normal.ppm"
+}

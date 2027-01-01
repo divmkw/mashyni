@@ -1,0 +1,179 @@
+{
+  "schema": "meshyni.workflow.v1",
+  "workflow_id": "character_to_shot_fixture",
+  "description": "Calibrated synthetic native character: fit\u2192topology\u2192bake\u2192groom\u2192rig\u2192validation\u2192explicit C baked-normal scene export\u2192native groomed timeline and native path trace. No GLB conversion in motion path.",
+  "seed": 37,
+  "transaction": "resumable",
+  "budgets": {
+    "max_output_bytes": 1073741824,
+    "max_estimated_seconds": 3600,
+    "max_vram_mib": 4608,
+    "max_stages": 16
+  },
+  "stages": [
+    {
+      "id": "fit",
+      "op": "character.fit",
+      "params": {
+        "reference_manifest": "calibrated_synthetic_spec.json",
+        "output": "@run:fit.character.json"
+      }
+    },
+    {
+      "id": "topology",
+      "op": "character.retopologize",
+      "params": {
+        "asset": "@stage:fit.output",
+        "tier": "medium",
+        "uv_resolution": 512,
+        "output": "@run:topology.character.json"
+      }
+    },
+    {
+      "id": "bake",
+      "op": "character.surface_bake",
+      "params": {
+        "low_asset": "@stage:topology.output",
+        "high_asset": "@stage:fit.output",
+        "output": "@run:baked.character.json",
+        "bundle": "@run:bake_maps",
+        "bake_resolution": 128
+      }
+    },
+    {
+      "id": "groom",
+      "op": "character.groom",
+      "params": {
+        "asset": "@stage:bake.output",
+        "scalp_strands": 120,
+        "seed": 37,
+        "output": "@run:groomed.character.json"
+      }
+    },
+    {
+      "id": "rig",
+      "op": "character.autorig",
+      "params": {
+        "asset": "@stage:groom.output",
+        "facial_shapes": true,
+        "motion": {
+          "name": "step",
+          "frames": [
+            {
+              "seconds": 0,
+              "fk": {
+                "elbow.left": 0
+              }
+            },
+            {
+              "seconds": 0.5,
+              "fk": {
+                "elbow.left": 0.25,
+                "shoulder.left": 0.12,
+                "head": 0.1,
+                "eye.left": 0.025,
+                "eye.right": 0.025
+              }
+            },
+            {
+              "seconds": 1,
+              "fk": {
+                "elbow.left": 0
+              }
+            }
+          ]
+        },
+        "output": "@run:rigged.character.json"
+      }
+    },
+    {
+      "id": "validate",
+      "op": "character.validate",
+      "params": {
+        "asset": "@stage:rig.output",
+        "deep": false,
+        "output": "@run:validation.json"
+      }
+    },
+    {
+      "id": "export_maps",
+      "op": "asset.export",
+      "params": {
+        "asset": "@stage:rig.output",
+        "format": "scene",
+        "bake_bundle": "@stage:bake.bundle",
+        "output": "@run:baked_static.scene.json",
+        "normal_map": "@run:skin_normal.ppm"
+      },
+      "depends_on": [
+        "validate"
+      ]
+    },
+    {
+      "id": "pose_rest",
+      "op": "shot.animate",
+      "params": {
+        "source": "@stage:rig.output",
+        "timeline": "character_shot.timeline.json",
+        "frame": 0,
+        "output_scene": "@run:startshot.scene.json",
+        "textures": [
+          "@stage:export_maps.normal_map"
+        ]
+      }
+    },
+    {
+      "id": "pose",
+      "op": "shot.animate",
+      "params": {
+        "source": "@stage:rig.output",
+        "timeline": "character_shot.timeline.json",
+        "frame": 1,
+        "output_scene": "@run:midshot.scene.json",
+        "textures": [
+          "@stage:export_maps.normal_map"
+        ]
+      }
+    },
+    {
+      "id": "preview",
+      "op": "render.trace",
+      "params": {
+        "asset": "@stage:pose.output_scene",
+        "width": 160,
+        "height": 120,
+        "output": "@run:preview.ppm",
+        "backend": "cpu",
+        "spp": 2,
+        "bounces": 2,
+        "denoise": "off",
+        "textures": [
+          "@stage:export_maps.normal_map"
+        ]
+      }
+    },
+    {
+      "id": "sequence",
+      "op": "shot.render_sequence",
+      "params": {
+        "source": "@stage:rig.output",
+        "timeline": "character_shot.timeline.json",
+        "output": "@run:frames",
+        "profile": "cpu-quality",
+        "width": 128,
+        "height": 96,
+        "start_frame": 0,
+        "end_frame": 3,
+        "chunk_size": 2,
+        "vram_budget_mib": 1536,
+        "seed": 37,
+        "textures": [
+          "@stage:export_maps.normal_map"
+        ]
+      },
+      "depends_on": [
+        "preview"
+      ]
+    }
+  ]
+}

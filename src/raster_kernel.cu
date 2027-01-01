@@ -47,18 +47,22 @@ MESHYNI_HD F3 shade(View v,const Params& p,int id,float u,float b,F3 dir,int sha
     const F2 uv={t.uv[0].x*a+t.uv[1].x*u+t.uv[2].x*b,t.uv[0].y*a+t.uv[1].y*u+t.uv[2].y*b};
     const F3 mapped=trace_mapped_normal(v,m,t,uv,n);
     if(dot(mapped,geom)>1e-6f&&dot(mapped,wo)>1e-6f)n=mapped;
-    const F3 c=surface_color(v,m,uv), l=p.toward_light;
+    const F3 c=surface_color(v,m,uv);
     if(mode==1)return c;
     if(mode==2)return n*.5f+F3{.5f,.5f,.5f};
     // Single ambient sky approximation (no GI, reflection rays, refraction or AO).
     F3 radiance=c*trace_environment(n)*.42f;
-    const float nl=dot(n,l);
-    if(p.light_intensity>0&&nl>0&&dot(geom,l)>0){
-        const F3 pos=t.p[0]*a+t.p[1]*u+t.p[2]*b;
-        const float vis=shadows?trace_light_visibility(v,trace_offset(pos,geom),l):1.f;
-        AnisoFrame frame{};
-        F3 f=m.optical_model==1?tissue_eval(m,c,n,wo,l):(trace_aniso_frame(t,m,n,frame)?aniso_eval(m,c,n,wo,l,frame):brdf_eval(m,c,n,wo,l));
-        radiance=radiance+f*p.light_color*(nl*vis*p.light_intensity);
+    for(int i=-1;i<p.extra_count;++i) {
+        const Emitter light=i<0?Emitter{p.toward_light,p.light_color,p.light_intensity,0.f}:p.extras[i];
+        const F3 l=light.toward_light;
+        const float nl=dot(n,l);
+        if(light.light_intensity>0&&nl>0&&dot(geom,l)>0){
+            const F3 pos=t.p[0]*a+t.p[1]*u+t.p[2]*b;
+            const float vis=shadows?trace_light_visibility(v,trace_offset(pos,geom),l):1.f;
+            AnisoFrame frame{};
+            F3 f=m.optical_model==1?tissue_eval(m,c,n,wo,l):(trace_aniso_frame(t,m,n,frame)?aniso_eval(m,c,n,wo,l,frame):brdf_eval(m,c,n,wo,l));
+            radiance=radiance+f*light.light_color*(nl*vis*light.light_intensity);
+        }
     }
     return radiance;
 }

@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "meshyni-local-workflow-readonly": {
+      "command": "/usr/bin/python3",
+      "args": [
+        "-B",
+        "-P",
+        "-m",
+        "meshyni.mcp_server",
+        "--root",
+        "/absolute/path/to/isolated-asset-workspace",
+        "--executable",
+        "/absolute/path/to/trusted/meshyni",
+        "--enable-workflow"
+      ],
+      "env": {
+        "PYTHONPATH": "/absolute/path/to/meshyni/python"
+      }
+    }
+  }
+}

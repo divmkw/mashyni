@@ -49,6 +49,18 @@ Use new output filenames for repeated commands. The bundled synthetic fixtures e
 
 See the [Python SDK quickstart](python/README.md), [SDK reference](python/meshyni/SDK.md) and [local MCP configuration](plugins/README.md). Choose a dedicated workspace containing only authorized assets and explicitly configure the trusted engine executable. MCP is read-only by default; writes and rendering require operator permission.
 
+### Native character and shot workflows
+
+The Phase 3.8A–F engine baseline adds a capability catalog, permission-scoped typed workflows with resumable hashed checkpoints, editable anatomical character recipes, landmark-driven fitting, LOD/UV/baking, rooted groom and semantic facial/body rigs, native declarative shot timelines, and checkpointed sequences via CLI, SDK and MCP. The integrated CUDA-enabled build passed all 79 regression tests on the tested Linux configuration. The included [synthetic character-to-shot example](examples/p38f_workflow/README.md) exercises these paths without external assets. See [workflow schema](docs/WORKFLOW_SCHEMA.md) for the operation contracts.
+
+```sh
+./build/meshyni capabilities
+./build/meshyni workflow plan . examples/p38f_character/author.workflow.json @stdout --allow-write
+./build/meshyni --help
+```
+
+These are verified engineering capabilities, not photorealistic human reconstruction or Blender parity. Real-reference likeness, advanced expression shapes, full native materials across exchange formats, and end-to-end production acceptance remain open.
+
 ## Source layout
 
 - `src/` and `include/meshyni/`: native engine and public headers.

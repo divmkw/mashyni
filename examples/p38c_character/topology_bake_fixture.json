@@ -1,0 +1,53 @@
+{
+  "fixture_name": "p38c_synthetic_character_topology_and_bake",
+  "origin": "wholly synthetic original 3.8B proportions + analytical torso relief + synthetic vertex albedo/roughness (no external or private images)",
+  "topology_request": {
+    "schema": "meshyni.character_topology.v1",
+    "proportions": {
+      "resolution": 1,
+      "pose": "a_pose",
+      "stature_m": 1.76,
+      "shoulder_width": 1.08,
+      "hip_width": 0.98
+    },
+    "uv_options": {
+      "resolution": 1024,
+      "padding_px": 4,
+      "uniform_texel_density": false,
+      "face_density_boost": 1.45,
+      "hand_density_boost": 1.2,
+      "relax_iterations": 12,
+      "separate_ear_islands": false,
+      "unwrap_eyes": true
+    },
+    "build_lod_hierarchy": true,
+    "check_self_intersections": false,
+    "include_high_res2": true
+  },
+  "bake_request": {
+    "schema": "meshyni.character_bake.v1",
+    "low_proportions": {
+      "resolution": 1,
+      "pose": "a_pose",
+      "stature_m": 1.76,
+      "shoulder_width": 1.08,
+      "hip_width": 0.98
+    },
+    "high_proportions": {
+      "resolution": 2,
+      "pose": "a_pose",
+      "stature_m": 1.76,
+      "shoulder_width": 1.08,
+      "hip_width": 0.98
+    },
+    "uv_resolution": 1024,
+    "bake_resolution": 256,
+    "max_cage_distance_m": 0.025,
+    "gutter_dilation_px": 3,
+    "max_allowed_miss_fraction": 0.02,
+    "sculpt_displacement_m": 0.0035,
+    "synthetic_vertex_albedo": true,
+    "has_baked_scene_lighting": false,
+    "treat_color_as_geometry": false
+  }
+}

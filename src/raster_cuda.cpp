@@ -124,7 +124,7 @@ static_assert(std::is_trivially_copyable_v<Surface> && sizeof(Surface)==56);
 static_assert(std::is_trivially_copyable_v<Texture> && sizeof(Texture)==12);
 static_assert(std::is_trivially_copyable_v<F3> && sizeof(F3)==12);
 static_assert(std::is_trivially_copyable_v<View> && sizeof(View)==72);
-static_assert(std::is_trivially_copyable_v<Params> && sizeof(Params)==116);
+static_assert(std::is_trivially_copyable_v<Params> && sizeof(Params)==184);
 #endif
 #endif
 #if defined(__linux__) && MESHYNI_HAS_RASTER_PTX
@@ -280,6 +280,15 @@ TraceResult RasterCudaSession::run(const Scene& scene,const std::filesystem::pat
     if(light.intensity>1e4||std::max({light.color.x,light.color.y,light.color.z})>1e4)fail("light outside HDR limit");
     Params p{cv(scene.camera.position),cv(forward),cv(right),cv(up),float(std::tan(scene.camera.fov_y_degrees*3.141592653589793/360.)),
         float(s.width)/s.height,cv(unit(light.direction)*-1.),cv(light.color),float(light.intensity),int(s.width),int(s.height),int(s.samples),1,0};
+    static_assert(max_additional_lights==max_extra_emitters);
+    if(!scene.additional_lights.empty() && light.angular_radius_degrees!=0.)
+        fail("multi-light raster supports hard directional emitters only; use path tracing for angular lights");
+    for(const auto& named:scene.additional_lights) {
+        const auto& e=named.light;
+        if(e.angular_radius_degrees!=0.)fail("multi-light raster supports hard directional emitters only; use path tracing for angular lights");
+        if(e.intensity>1e4||std::max({e.color.x,e.color.y,e.color.z})>1e4)fail("additional light outside HDR limit");
+        p.extras[p.extra_count++]={cv(unit(e.direction)*-1.),cv(e.color),float(e.intensity),0.f};
+    }
     st.validation_seconds=elapsed(start_time);auto tick=Clock::now();
     auto pack=pack_scene(scene);st.packing_seconds=elapsed(tick);
     if(!impl_)impl_=std::make_unique<Impl>();

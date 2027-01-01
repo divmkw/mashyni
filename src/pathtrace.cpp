@@ -44,10 +44,11 @@ struct PreparedTraceScene::Data {
     PackedScene packed;
     Camera camera;
     Light light;
+    std::vector<NamedLight> extras;
     BvhBuildMode bvh;
     bool opaque_isotropic;
     Data(const Scene& scene,const std::filesystem::path& root,BvhBuildMode mode)
-        : packed(prepare(scene,root,mode)),camera(scene.camera),light(scene.light),bvh(mode),
+        : packed(prepare(scene,root,mode)),camera(scene.camera),light(scene.light),extras(scene.additional_lights),bvh(mode),
           // All packed materials, including unused ones: conservative fallback.
           // Base/normal textures remain fully supported in the specialized integrator.
           opaque_isotropic(!packed.materials.empty() &&
@@ -88,6 +89,14 @@ TraceResult render_prepared(const PreparedTraceScene& snapshot,const Camera& cam
         static_cast<int>(settings.samples),static_cast<int>(settings.max_bounces),settings.seed,
         static_cast<float>(2.*std::pow(std::sin(light.angular_radius_degrees*pi/360.),2)),
         int(settings.stratified_sampling),int(settings.cached_traversal)};
+    static_assert(max_additional_lights==max_extra_emitters);
+    for(const auto& named:snapshot.data_->extras) {
+        const auto& e=named.light;
+        if(e.intensity>1e4 || std::max({e.color.x,e.color.y,e.color.z})>1e4)
+            throw std::runtime_error("Additional light outside renderer HDR limit");
+        p.extras[p.extra_count++]={convert(normalized(e.direction)*-1.),convert(e.color),float(e.intensity),
+            float(2.*std::pow(std::sin(e.angular_radius_degrees*pi/360.),2))};
+    }
     TraceResult result;
     if(backend=="cuda") {
         // Only this friend can pass the snapshot certificate. Untrusted, mutable

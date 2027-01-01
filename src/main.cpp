@@ -22,7 +22,10 @@
 #include "meshyni/raster.hpp"
 #include "meshyni/denoise_cuda.hpp"
 #include "meshyni/sequence.hpp"
+#include "meshyni/shot_sequence.hpp"
 #include "meshyni/agent_scene.hpp"
+#include "meshyni/capabilities.hpp"
+#include "meshyni/workflow.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <chrono>
@@ -685,6 +688,9 @@ static void help() {
              <<"  meshyni trace-quality <asset-or-scene> <new.png|ppm|pfm> <width> <height> <spp> <bounces> <cpu|cuda> <off|cpu-detail|cpu-balanced|cuda-detail|cuda-balanced>\n"
              <<"  meshyni agent-scene inspect <project-root> <relative.scene.json>\n"
              <<"  meshyni agent-scene edit <project-root> <relative.scene.json|@new> <relative-batch.json> <new-relative.scene.json>\n"
+             <<"  meshyni capabilities [--op=<operation-id>] [--compact]\n"
+             <<"  meshyni workflow capabilities|plan|execute|inspect ...\n"
+             <<"  meshyni shot-sequence <asset-root> <output-dir> <manifest.shot.json> [--max-new=N]\n"
              <<"  meshyni sequence <asset-root> <output-dir> <width> <height> <fps> <backend> <spp> <denoiser> <scene.json> ...\n"
              <<"  meshyni rig-inspect <rigged.glb|gltf>\n"
              <<"  meshyni pose <rigged.glb> <clip-name-or-index|@rest> <seconds> <new-scene.json>\n"
@@ -740,7 +746,8 @@ int main(int argc, char** argv) {
                      <<"P3.5: native precision modeling baseline; supported operations in --help (not a complete DCC).\n"
                      <<"P3.6: calibrated head fit, semantic template, layered tissue/dielectric optics, anchored face groom, progressive render.\n"
                      <<"P4: rigid bodies, XPBD cloth/soft-body/garment collision, particles, PBF fluids, cloth-fluid coupling, Voronoi fracture, Clang driver PTX physics.\n"
-                     <<"P5: structured native agent-scene edit/inspect; local Python SDK and stdio MCP (see python/README.md).\n";
+                     <<"P5: structured native agent-scene edit/inspect; local Python SDK and stdio MCP (see python/README.md).\n"
+                     <<"P3.8A: versioned capability registry and transactional workflow plan/execute/inspect contract.\n";
             return 0;
         }
         if(cmd.starts_with("model-") && model_command(cmd,argc,argv))return 0;
@@ -750,6 +757,19 @@ int main(int argc, char** argv) {
         if(cmd=="agent-scene") {
             std::vector<std::string> args;for(int i=2;i<argc;++i) args.emplace_back(argv[i]);
             return meshyni::agent_scene_cli(args);
+        }
+        if(cmd=="capabilities") {
+            std::vector<std::string> args;for(int i=2;i<argc;++i) args.emplace_back(argv[i]);
+            return meshyni::workflow::capabilities_cli(args);
+        }
+        if(cmd=="workflow") {
+            std::vector<std::string> args;for(int i=2;i<argc;++i) args.emplace_back(argv[i]);
+            return meshyni::workflow::workflow_cli(args);
+        }
+        if(cmd=="shot-sequence") {
+            std::vector<std::string> args;
+            for(int i=2;i<argc;++i)args.emplace_back(argv[i]);
+            return meshyni::shot_sequence::cli(args);
         }
         if(cmd=="sequence") {
             std::vector<std::string> args;

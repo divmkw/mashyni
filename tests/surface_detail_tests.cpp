@@ -2,7 +2,11 @@
 #include "meshyni/rt_trace_shared.hpp"
 #include "meshyni/scene_io.hpp"
 #include "meshyni/surface_detail.hpp"
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -36,6 +40,125 @@ Mesh plane(double dz = 0, double slope = 0) {
   m.indices = {0, 1, 2, 0, 2, 3};
   return m;
 }
+using UVTri = std::array<Vec2, 3>;
+double uv_orient(Vec2 a, Vec2 b, Vec2 c) {
+  return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+}
+void append_uv_triangle(Mesh &m, UVTri tri) {
+  const auto first = static_cast<unsigned>(m.vertices.size());
+  const std::array<Vec3, 3> positions{{{0,0,0}, {1,0,0}, {0,1,0}}};
+  for (unsigned k = 0; k < 3; ++k) {
+    m.vertices.push_back({positions[k], {0,0,1}, tri[k], {}});
+    m.indices.push_back(first+k);
+  }
+}
+// Independent exhaustive reference (the pre-optimization strict interior
+// tolerance and AABB semantics). Deliberately no candidate pruning structure.
+std::size_t brute_uv_pairs(const std::vector<UVTri> &tris) {
+  constexpr double eps_uv = 1e-12;
+  auto bounds_on = [](const UVTri &t, bool y) {
+    double lo = std::numeric_limits<double>::infinity(), hi = -lo;
+    for (auto u : t) {
+      const double v = y ? u.y : u.x;
+      lo = std::min(lo, v);
+      hi = std::max(hi, v);
+    }
+    return std::pair{lo,hi};
+  };
+  auto separated = [&](const UVTri &a, const UVTri &b) {
+    const double w = uv_orient(a[0], a[1], a[2]) > 0 ? 1 : -1;
+    for (unsigned i=0;i<3;++i) {
+      bool inside = false;
+      for (Vec2 v : b)
+        inside |= w * uv_orient(a[i], a[(i+1)%3], v) > eps_uv;
+      if (!inside)
+        return true;
+    }
+    return false;
+  };
+  std::size_t pairs = 0;
+  for (std::size_t a=0;a<tris.size();++a)
+    for (std::size_t b=a+1;b<tris.size();++b) {
+      const auto &ta=tris[a], &tb=tris[b];
+      if (std::abs(uv_orient(ta[0],ta[1],ta[2]))<=eps_uv ||
+          std::abs(uv_orient(tb[0],tb[1],tb[2]))<=eps_uv)
+        continue;
+      bool aabb_intersect = true;
+      for (bool y : {false,true}) {
+        auto [al,ar] = bounds_on(ta,y);
+        auto [bl,br] = bounds_on(tb,y);
+        aabb_intersect &= ar > bl && br > al;
+      }
+      if (aabb_intersect && !separated(ta,tb) && !separated(tb,ta))
+        ++pairs;
+    }
+  return pairs;
+}
+void broadphase_contract() {
+  std::mt19937 gen(0x3185abU);
+  std::vector<UVTri> fixture;
+  // Quantized coordinates produce equal endpoints and exact shared edges;
+  // negative/out-of-range UVs participate in overlap reporting too.
+  std::uniform_int_distribution<int> grid(-12, 44);
+  for (int i=0;i<300;++i) {
+    UVTri tri;
+    for (auto &v : tri)
+      v = {double(grid(gen))/32., double(grid(gen))/32.};
+    fixture.push_back(tri);
+  }
+  fixture.push_back({Vec2{0,0},Vec2{1,0},Vec2{1,1}});
+  fixture.push_back(fixture.back()); // coincident
+  fixture.push_back({Vec2{1,1},Vec2{0,1},Vec2{0,0}}); // edge only
+  fixture.push_back({Vec2{0,0},Vec2{0.3,0.3},Vec2{0.8,0.8}}); // degenerate
+  fixture.push_back({Vec2{-1e-6,0},Vec2{0.5,0},Vec2{0.5,8e-12}});
+  fixture.push_back({Vec2{0.5,8e-12},Vec2{0.5,0},Vec2{-1e-6,0}}); // flipped, thin
+  const auto expected_pairs = brute_uv_pairs(fixture);
+  ck(expected_pairs>0,"oracle fixture has no overlaps");
+  Mesh mixed;
+  for (const auto &t : fixture)
+    append_uv_triangle(mixed,t);
+  const auto forward = inspect_uv(mixed,1024);
+  ck(forward.overlapping_pairs == expected_pairs && forward.flipped>0 &&
+     forward.degenerate>0 && forward.outside>0,"2D sweep and exhaustive overlap report differ");
+  std::shuffle(fixture.begin(),fixture.end(),gen);
+  Mesh shuffled;
+  for (const auto &t : fixture)
+    append_uv_triangle(shuffled,t);
+  const auto backward = inspect_uv(shuffled,1024);
+  ck(backward.overlapping_pairs == expected_pairs && backward.flipped == forward.flipped &&
+     backward.degenerate == forward.degenerate && backward.outside == forward.outside,
+     "2D overlap diagnostics depend on face order");
+  // The X-only implementation incurred 1,151,976,000 comparisons on this
+  // 48k chart atlas, even though no two Y ranges overlap. Correctly validate
+  // it without changing face or narrow-phase budgets.
+  constexpr unsigned stripe_count=48000;
+  Mesh sparse;
+  sparse.vertices.reserve(stripe_count*3);
+  sparse.indices.reserve(stripe_count*3);
+  for (unsigned i=0;i<stripe_count;++i) {
+    const double y=double(i)/stripe_count, h=0.5/stripe_count;
+    append_uv_triangle(sparse,{Vec2{.05,y},Vec2{.95,y},Vec2{.95,y+h}});
+  }
+  const auto sparse_result = inspect_uv(sparse,1024);
+  ck(sparse_result.valid() && sparse_result.triangles==stripe_count &&
+     sparse_result.overlapping_pairs==0,"large Y-separated atlas rejected");
+  // Actual dense two-dimensional candidates still trigger the original
+  // 10M cap. Repeated faces keep this fixture tiny in vertex memory.
+  Mesh dense = plane();
+  dense.indices.clear();
+  constexpr unsigned dense_count=4474;
+  for (unsigned i=0;i<dense_count;++i)
+    dense.indices.insert(dense.indices.end(),{0,1,2});
+  bool exhausted=false;
+  try {
+    (void)inspect_uv(dense,64);
+  } catch (const std::runtime_error &e) {
+    exhausted=std::string(e.what())=="surface: UV overlap comparison budget exceeded";
+  }
+  ck(exhausted,"dense 2D overlap did not hit the original comparison cap");
+  std::cout<<"UV broad-phase parity: "<<fixture.size()<<" triangles, "<<expected_pairs
+           <<" strict overlaps; "<<stripe_count<<" disjoint strips; dense cap preserved\n";
+}
 struct Temp {
   fs::path p;
   Temp() {
@@ -57,6 +180,7 @@ struct Temp {
 } // namespace
 int main() {
   try {
+    broadphase_contract();
     Mesh low = plane();
     auto uv = inspect_uv(low, 64);
     ck(uv.valid() && uv.overlapping_pairs == 0,
